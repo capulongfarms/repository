@@ -15,7 +15,7 @@ Open `index.html` directly in a browser — `file://` protocol works. No server 
 **Single global state object `S`** holds all runtime state: current tab, loaded records, auth session, crypto key, filter/sort state, etc.
 
 **Four Firestore collections:**
-- `portal_records` — credential entries (portalDescription, portalAddress, loginAccount, password, remarks). The `password` field is AES-GCM encrypted before every write.
+- `portal_records` — credential entries (name, url, username, password, otp, remarks). The `password` field is AES-GCM encrypted before every write. Legacy records with old field names (portalDescription, portalAddress, loginAccount) are auto-migrated on load via `migratePortalFields()`.
 - `repo_records` — repository metadata (17 fields: local paths, VS Code workspace, GitHub, Firebase project ID, Cloudflare, Railway, PayMongo, etc.). Each record also carries `createdAt` and `lastModified` timestamps (auto-set; not in `REPO_FIELDS`, excluded from export/import).
 - `backups` — snapshot documents for disaster recovery
 - `app_settings` — admin password hash (`passHash`) and app config

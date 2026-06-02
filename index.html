@@ -332,10 +332,11 @@ main{flex:1;overflow:hidden;}
       <div class="table-wrap">
         <table>
           <thead><tr>
-            <th onclick="sortPortal('portalDescription')">Portal / Description ↕</th>
-            <th>Portal Address</th>
-            <th>Login / Username</th>
+            <th onclick="sortPortal('name')">Name ↕</th>
+            <th>URL</th>
+            <th>Username</th>
             <th>Password</th>
+            <th>2FA / OTP</th>
             <th>Remarks</th>
             <th>Actions</th>
           </tr></thead>
@@ -464,15 +465,15 @@ main{flex:1;overflow:hidden;}
     <div class="modal-body">
       <div class="form-grid">
         <div class="form-group" style="grid-column:1/-1">
-          <label>Portal Description *</label>
+          <label>Name *</label>
           <input type="text" id="pf-desc" placeholder="e.g. Gmail, Github, Etisalat…"/>
         </div>
         <div class="form-group" style="grid-column:1/-1">
-          <label>Portal Address / URL</label>
+          <label>URL</label>
           <input type="text" id="pf-addr" placeholder="https://…"/>
         </div>
         <div class="form-group">
-          <label>Login Account / Username</label>
+          <label>Username</label>
           <input type="text" id="pf-login"/>
         </div>
         <div class="form-group">
@@ -480,7 +481,11 @@ main{flex:1;overflow:hidden;}
           <input type="text" id="pf-pass"/>
         </div>
         <div class="form-group" style="grid-column:1/-1">
-          <label>Remarks / Notes</label>
+          <label>2FA / OTP</label>
+          <input type="text" id="pf-otp" placeholder="Secret key or notes"/>
+        </div>
+        <div class="form-group" style="grid-column:1/-1">
+          <label>Remarks</label>
           <textarea id="pf-remarks"></textarea>
         </div>
       </div>
@@ -576,7 +581,7 @@ const S = {
   lockUntil: 0,
   portalRecords: [],
   repoRecords: [],
-  portalSortField: 'portalDescription',
+  portalSortField: 'name',
   portalSortDir: 1,
   selectedRepoId: null,
   repoEditMode: false,
@@ -769,7 +774,7 @@ async function loadAllData() {
     console.warn('Firebase load error:', e);
     setSyncStatus('error');
     toast('Using local cache (Firebase sync failed)', 'warn');
-    S.portalRecords = JSON.parse(localStorage.getItem('portalCache') || '[]');
+    S.portalRecords = JSON.parse(localStorage.getItem('portalCache') || '[]').map(migratePortalFields);
     S.repoRecords   = JSON.parse(localStorage.getItem('repoCache')   || '[]');
   }
   showLoading(false);
@@ -781,12 +786,20 @@ async function loadAllData() {
 // ═══════════════════════════════════════════════════
 //  PORTAL CRUD
 // ═══════════════════════════════════════════════════
+function migratePortalFields(data) {
+  if (data.name === undefined) data.name = data.portalDescription || '';
+  if (data.url === undefined) data.url = data.portalAddress || '';
+  if (data.username === undefined) data.username = data.loginAccount || '';
+  if (data.otp === undefined) data.otp = '';
+  return data;
+}
+
 async function loadPortal() {
   const snap = await window._db.collection(PORTAL_COL).get();
   S.portalRecords = await Promise.all(snap.docs.map(async d => {
     const data = d.data();
     data.password = await decryptField(data.password);
-    return {id: d.id, ...data};
+    return {id: d.id, ...migratePortalFields(data)};
   }));
   localStorage.setItem('portalCache', JSON.stringify(S.portalRecords));
 }
@@ -796,24 +809,26 @@ let _pmEditId = null;
 function openPortalModal(rec) {
   _pmEditId = rec ? rec.id : null;
   document.getElementById('pm-title').textContent = rec ? 'Edit Portal Record' : 'Add Portal Record';
-  document.getElementById('pf-desc').value   = rec?.portalDescription || '';
-  document.getElementById('pf-addr').value   = rec?.portalAddress     || '';
-  document.getElementById('pf-login').value  = rec?.loginAccount      || '';
-  document.getElementById('pf-pass').value   = rec?.password          || '';
-  document.getElementById('pf-remarks').value= rec?.remarks           || '';
+  document.getElementById('pf-desc').value   = rec?.name     || '';
+  document.getElementById('pf-addr').value   = rec?.url      || '';
+  document.getElementById('pf-login').value  = rec?.username || '';
+  document.getElementById('pf-pass').value   = rec?.password || '';
+  document.getElementById('pf-otp').value    = rec?.otp      || '';
+  document.getElementById('pf-remarks').value= rec?.remarks  || '';
   openModal('portal-modal');
 }
 
 async function savePortalRecord() {
   const data = {
-    portalDescription: document.getElementById('pf-desc').value.trim(),
-    portalAddress:     document.getElementById('pf-addr').value.trim(),
-    loginAccount:      document.getElementById('pf-login').value.trim(),
-    password:          document.getElementById('pf-pass').value.trim(),
-    remarks:           document.getElementById('pf-remarks').value.trim(),
+    name:     document.getElementById('pf-desc').value.trim(),
+    url:      document.getElementById('pf-addr').value.trim(),
+    username: document.getElementById('pf-login').value.trim(),
+    password: document.getElementById('pf-pass').value.trim(),
+    otp:      document.getElementById('pf-otp').value.trim(),
+    remarks:  document.getElementById('pf-remarks').value.trim(),
     updatedAt: new Date().toISOString(),
   };
-  if (!data.portalDescription) { toast('Description is required', 'error'); return; }
+  if (!data.name) { toast('Name is required', 'error'); return; }
   showLoading(true, 'Saving…');
   try {
     const encData = {...data, password: await encryptField(data.password)};
@@ -862,16 +877,17 @@ function renderPortalTable() {
   recs.sort((a,b) => String(a[S.portalSortField]||'').localeCompare(String(b[S.portalSortField]||'')) * S.portalSortDir);
   const tb = document.getElementById('portal-tbody');
   if (!recs.length) {
-    tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:28px;">No records found</td></tr>';
+    tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:28px;">No records found</td></tr>';
     return;
   }
   tb.innerHTML = recs.map(r => {
     const safeR = encodeURIComponent(JSON.stringify(r));
     return `<tr>
-      <td><strong>${esc(r.portalDescription)}</strong></td>
-      <td>${r.portalAddress ? `<a href="${esc(r.portalAddress)}" target="_blank" style="color:var(--accent);font-size:.74rem;">${esc(trunc(r.portalAddress,38))}</a>` : '—'}</td>
-      <td style="font-size:.78rem;">${esc(r.loginAccount||'—')}</td>
+      <td><strong>${esc(r.name)}</strong></td>
+      <td>${r.url ? `<a href="${esc(r.url)}" target="_blank" style="color:var(--accent);font-size:.74rem;">${esc(trunc(r.url,38))}</a>` : '—'}</td>
+      <td style="font-size:.78rem;">${esc(r.username||'—')}</td>
       <td style="font-family:var(--mono);font-size:.78rem;">${esc(r.password||'—')}</td>
+      <td style="font-family:var(--mono);font-size:.78rem;">${esc(r.otp||'—')}</td>
       <td style="font-size:.74rem;color:var(--text2);">${esc(trunc(r.remarks||'',45))}</td>
       <td><div style="display:flex;gap:4px;">
         <button class="btn btn-ghost btn-sm" onclick='openPortalModal(JSON.parse(decodeURIComponent("${safeR}")))'>✏️</button>
@@ -1067,7 +1083,7 @@ function renderOverview() {
     <div class="db-card"><div class="dbc-icon">📦</div><div><div class="dbc-name">Repository Database</div><div class="dbc-count">Github, Firebase, domains, deployment</div></div><div class="dbc-badge">${S.repoRecords.length}</div></div>`;
 
   document.getElementById('ov-quick').innerHTML = `
-    <div class="stat-card"><div class="s-label">Portals with URL</div><div class="s-value accent">${S.portalRecords.filter(r=>r.portalAddress).length}</div></div>
+    <div class="stat-card"><div class="s-label">Portals with URL</div><div class="s-value accent">${S.portalRecords.filter(r=>r.url).length}</div></div>
     <div class="stat-card"><div class="s-label">Repos with Github</div><div class="s-value success">${S.repoRecords.filter(r=>r.githubRepository).length}</div></div>
     <div class="stat-card"><div class="s-label">Repos with Firebase</div><div class="s-value warn">${S.repoRecords.filter(r=>r.firebaseProjectId).length}</div></div>
     <div class="stat-card"><div class="s-label">Repos with Domain</div><div class="s-value purple">${S.repoRecords.filter(r=>r.cloudflareDomainDns).length}</div></div>`;
@@ -1109,8 +1125,8 @@ async function restorePortal() {
 function exportPortal() {
   if (!S.portalRecords.length) { toast('No data to export', 'warn'); return; }
   const ws = XLSX.utils.json_to_sheet(S.portalRecords.map(r=>({
-    'Portal Description': r.portalDescription, 'Portal Address': r.portalAddress,
-    'Login Account': r.loginAccount, 'Password': r.password, 'Remarks': r.remarks
+    'Name': r.name, 'URL': r.url,
+    'Username': r.username, 'Password': r.password, '2FA / OTP': r.otp, 'Remarks': r.remarks
   })));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Portal');
   XLSX.writeFile(wb, 'portal_export_' + ds() + '.xlsx');
@@ -1128,14 +1144,15 @@ async function handlePortalImport(inp) {
       let count = 0;
       for (const row of rows) {
         const data = {
-          portalDescription: String(row['Portal Description']||row['portalDescription']||''),
-          portalAddress: String(row['Portal Address']||row['portalAddress']||''),
-          loginAccount: String(row['Login Account']||row['loginAccount']||''),
+          name:     String(row['Name']||row['Portal Description']||row['portalDescription']||row['name']||''),
+          url:      String(row['URL']||row['Portal Address']||row['portalAddress']||row['url']||''),
+          username: String(row['Username']||row['Login Account']||row['loginAccount']||row['username']||''),
           password: String(row['Password']||row['password']||''),
-          remarks: String(row['Remarks']||row['remarks']||''),
+          otp:      String(row['2FA / OTP']||row['otp']||''),
+          remarks:  String(row['Remarks']||row['remarks']||''),
           createdAt: new Date().toISOString(),
         };
-        if (!data.portalDescription) continue;
+        if (!data.name) continue;
         const encData = {...data, password: await encryptField(data.password)};
         const ref = await window._db.collection(PORTAL_COL).add(encData);
         S.portalRecords.push({id: ref.id, ...data}); count++;
