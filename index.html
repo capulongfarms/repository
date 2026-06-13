@@ -143,6 +143,9 @@ main{flex:1;overflow:hidden;}
 .table-wrap td{padding:7px 10px;border-bottom:1px solid var(--border);color:var(--text);vertical-align:middle;}
 .table-wrap tr:last-child td{border-bottom:none;}
 .table-wrap tr:hover td{background:var(--bg3);}
+.table-wrap tr.inactive-row td{opacity:.45;text-decoration:line-through;}
+.table-wrap tr.inactive-row td a{text-decoration:line-through;}
+.table-wrap tr.inactive-row td button{opacity:1;text-decoration:none;}
 
 /* MODAL */
 .modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.74);
@@ -322,6 +325,7 @@ main{flex:1;overflow:hidden;}
         <span class="page-title">Portal &amp; Email Database</span>
         <div class="toolbar">
           <div class="search-box">🔍<input type="text" id="portal-search" placeholder="Search…" oninput="renderPortalTable()"/></div>
+          <label style="display:flex;align-items:center;gap:5px;font-size:.76rem;color:var(--text2);cursor:pointer;white-space:nowrap;padding:0 4px;"><input type="checkbox" id="portal-show-inactive" onchange="renderPortalTable()"/> Show inactive</label>
           <button class="btn btn-primary" onclick="openPortalModal()">+ Add</button>
           <button class="btn btn-ghost" onclick="pinProtect(backupPortal)">⬇ Backup</button>
           <button class="btn btn-ghost" onclick="pinProtect(restorePortal)">⬆ Restore</button>
@@ -351,6 +355,7 @@ main{flex:1;overflow:hidden;}
         <span class="page-title">Repository Database</span>
         <div class="toolbar">
           <div class="search-box">🔍<input type="text" id="repo-search" placeholder="Search…" oninput="renderRepoList()"/></div>
+          <label style="display:flex;align-items:center;gap:5px;font-size:.76rem;color:var(--text2);cursor:pointer;white-space:nowrap;padding:0 4px;"><input type="checkbox" id="repo-show-inactive" onchange="renderRepoList()"/> Show inactive</label>
           <button class="btn btn-primary" onclick="newRepoRecord()">+ Add</button>
           <button class="btn btn-ghost" onclick="pinProtect(backupRepo)">⬇ Backup</button>
           <button class="btn btn-ghost" onclick="pinProtect(restoreRepo)">⬆ Restore</button>
@@ -464,6 +469,11 @@ main{flex:1;overflow:hidden;}
     </div>
     <div class="modal-body">
       <div class="form-grid">
+        <div class="form-group" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:10px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius2);padding:8px 12px;">
+          <input type="checkbox" id="pf-active" style="width:16px;height:16px;cursor:pointer;accent-color:var(--accent2);" checked/>
+          <label for="pf-active" style="cursor:pointer;font-size:.8rem;font-weight:600;color:var(--text);text-transform:none;letter-spacing:0;">Active record</label>
+          <span id="pf-active-lbl" style="font-size:.72rem;color:var(--text3);margin-left:auto;">Uncheck to mark as inactive</span>
+        </div>
         <div class="form-group" style="grid-column:1/-1">
           <label>Name *</label>
           <input type="text" id="pf-desc" placeholder="e.g. Gmail, Github, Etisalat…"/>
@@ -775,7 +785,7 @@ async function loadAllData() {
     setSyncStatus('error');
     toast('Using local cache (Firebase sync failed)', 'warn');
     S.portalRecords = JSON.parse(localStorage.getItem('portalCache') || '[]').map(migratePortalFields);
-    S.repoRecords   = JSON.parse(localStorage.getItem('repoCache')   || '[]');
+    S.repoRecords   = JSON.parse(localStorage.getItem('repoCache') || '[]').map(r => { if (r.active===undefined) r.active=true; return r; });
   }
   showLoading(false);
   renderPortalTable();
@@ -791,6 +801,7 @@ function migratePortalFields(data) {
   if (data.url === undefined) data.url = data.portalAddress || '';
   if (data.username === undefined) data.username = data.loginAccount || '';
   if (data.otp === undefined) data.otp = '';
+  if (data.active === undefined) data.active = true;
   return data;
 }
 
@@ -809,6 +820,7 @@ let _pmEditId = null;
 function openPortalModal(rec) {
   _pmEditId = rec ? rec.id : null;
   document.getElementById('pm-title').textContent = rec ? 'Edit Portal Record' : 'Add Portal Record';
+  document.getElementById('pf-active').checked = rec ? (rec.active !== false) : true;
   document.getElementById('pf-desc').value   = rec?.name     || '';
   document.getElementById('pf-addr').value   = rec?.url      || '';
   document.getElementById('pf-login').value  = rec?.username || '';
@@ -820,6 +832,7 @@ function openPortalModal(rec) {
 
 async function savePortalRecord() {
   const data = {
+    active:   document.getElementById('pf-active').checked,
     name:     document.getElementById('pf-desc').value.trim(),
     url:      document.getElementById('pf-addr').value.trim(),
     username: document.getElementById('pf-login').value.trim(),
@@ -872,7 +885,9 @@ function sortPortal(field) {
 
 function renderPortalTable() {
   const q = (document.getElementById('portal-search').value || '').toLowerCase();
+  const showInactive = document.getElementById('portal-show-inactive').checked;
   let recs = [...S.portalRecords];
+  if (!showInactive) recs = recs.filter(r => r.active !== false);
   if (q) recs = recs.filter(r => Object.values(r).some(v => String(v||'').toLowerCase().includes(q)));
   recs.sort((a,b) => String(a[S.portalSortField]||'').localeCompare(String(b[S.portalSortField]||'')) * S.portalSortDir);
   const tb = document.getElementById('portal-tbody');
@@ -882,7 +897,7 @@ function renderPortalTable() {
   }
   tb.innerHTML = recs.map(r => {
     const safeR = encodeURIComponent(JSON.stringify(r));
-    return `<tr>
+    return `<tr${r.active === false ? ' class="inactive-row"' : ''}>
       <td><strong>${esc(r.name)}</strong></td>
       <td>${r.url ? `<a href="${esc(r.url)}" target="_blank" style="color:var(--accent);font-size:.74rem;">${esc(trunc(r.url,38))}</a>` : '—'}</td>
       <td style="font-size:.78rem;">${esc(r.username||'—')}</td>
@@ -922,13 +937,19 @@ const REPO_FIELDS = [
 
 async function loadRepo() {
   const snap = await window._db.collection(REPO_COL).get();
-  S.repoRecords = snap.docs.map(d => ({id: d.id, ...d.data()}));
+  S.repoRecords = snap.docs.map(d => {
+    const data = d.data();
+    if (data.active === undefined) data.active = true;
+    return {id: d.id, ...data};
+  });
   localStorage.setItem('repoCache', JSON.stringify(S.repoRecords));
 }
 
 function renderRepoList() {
   const q = (document.getElementById('repo-search').value || '').toLowerCase();
+  const showInactive = document.getElementById('repo-show-inactive').checked;
   let recs = [...S.repoRecords];
+  if (!showInactive) recs = recs.filter(r => r.active !== false);
   if (q) recs = recs.filter(r =>
     (r.repositoryTitle||'').toLowerCase().includes(q) ||
     (r.repositoryDescription||'').toLowerCase().includes(q)
@@ -940,8 +961,8 @@ function renderRepoList() {
     return;
   }
   list.innerHTML = recs.map(r => `
-    <div class="repo-item${r.id===S.selectedRepoId?' active':''}" onclick="selectRepo('${r.id}')">
-      <div class="ri-title">${esc(r.repositoryTitle||'Untitled')}</div>
+    <div class="repo-item${r.id===S.selectedRepoId?' active':''}${r.active===false?' inactive-repo':''}" onclick="selectRepo('${r.id}')">
+      <div class="ri-title" style="${r.active===false?'text-decoration:line-through;opacity:.55;':''}">${esc(r.repositoryTitle||'Untitled')}</div>
       <div class="ri-desc">${esc(r.repositoryDescription||'No description')}</div>
       <div class="ri-actions">
         <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();selectRepo('${r.id}');startRepoEdit()">✏️ Edit</button>
@@ -976,7 +997,20 @@ function renderRepoPanel() {
   }
 
   const fields = REPO_FIELDS.filter(f => f.k !== 'repositoryTitle' && f.k !== 'repositoryDescription');
+  const isActive = rec.active !== false;
   body.innerHTML =
+    `<div class="field-row" style="flex-direction:row;align-items:center;justify-content:space-between;">
+      <div class="field-label">Status</div>
+      ${S.repoEditMode
+        ? `<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.82rem;">
+             <input type="checkbox" id="re-active" ${isActive ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent2);cursor:pointer;"/>
+             Active
+           </label>`
+        : `<span style="font-size:.76rem;font-weight:700;color:${isActive ? 'var(--accent2)' : 'var(--danger)'}">
+             ${isActive ? '● Active' : '● Inactive'}
+           </span>`
+      }
+    </div>` +
     (S.repoEditMode ? `
       <div class="field-row">
         <div class="field-label">Repository Title</div>
@@ -1018,6 +1052,8 @@ async function saveRepoEdit() {
   if (!rec) return;
   const now = new Date().toISOString();
   const data = {updatedAt: now, lastModified: now};
+  const activeEl = document.getElementById('re-active');
+  if (activeEl) data.active = activeEl.checked;
   REPO_FIELDS.forEach(f => {
     const el = document.getElementById('re-' + f.k);
     if (el) data[f.k] = el.tagName === 'TEXTAREA' ? el.value.trim() : el.value.trim();
@@ -1053,6 +1089,7 @@ async function newRepoRecord() {
   const blank = {};
   REPO_FIELDS.forEach(f => blank[f.k] = '');
   blank.repositoryTitle = 'New Repository';
+  blank.active = true;
   blank.createdAt = new Date().toISOString();
   blank.lastModified = blank.createdAt;
   showLoading(true, 'Creating…');
@@ -1125,6 +1162,7 @@ async function restorePortal() {
 function exportPortal() {
   if (!S.portalRecords.length) { toast('No data to export', 'warn'); return; }
   const ws = XLSX.utils.json_to_sheet(S.portalRecords.map(r=>({
+    'Active': r.active !== false ? 'Yes' : 'No',
     'Name': r.name, 'URL': r.url,
     'Username': r.username, 'Password': r.password, '2FA / OTP': r.otp, 'Remarks': r.remarks
   })));
@@ -1143,7 +1181,9 @@ async function handlePortalImport(inp) {
       const rows = XLSX.utils.sheet_to_json(XLSX.read(e.target.result, {type:'array'}).Sheets[XLSX.read(e.target.result, {type:'array'}).SheetNames[0]]);
       let count = 0;
       for (const row of rows) {
+        const activeVal = row['Active'] !== undefined ? row['Active'] : row['active'];
         const data = {
+          active:   activeVal !== undefined ? String(activeVal).toLowerCase() !== 'no' : true,
           name:     String(row['Name']||row['Portal Description']||row['portalDescription']||row['name']||''),
           url:      String(row['URL']||row['Portal Address']||row['portalAddress']||row['url']||''),
           username: String(row['Username']||row['Login Account']||row['loginAccount']||row['username']||''),
@@ -1200,7 +1240,8 @@ async function restoreRepo() {
 function exportRepo() {
   if (!S.repoRecords.length) { toast('No data to export', 'warn'); return; }
   const ws = XLSX.utils.json_to_sheet(S.repoRecords.map(r => {
-    const o = {}; REPO_FIELDS.forEach(f => o[f.l] = r[f.k]||''); return o;
+    const o = {'Active': r.active !== false ? 'Yes' : 'No'};
+    REPO_FIELDS.forEach(f => o[f.l] = r[f.k]||''); return o;
   }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Repository');
   XLSX.writeFile(wb, 'repository_export_' + ds() + '.xlsx');
@@ -1218,7 +1259,11 @@ async function handleRepoImport(inp) {
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
       let count = 0;
       for (const row of rows) {
-        const data = {createdAt: new Date().toISOString()};
+        const repoActiveVal = row['Active'] !== undefined ? row['Active'] : row['active'];
+        const data = {
+          active: repoActiveVal !== undefined ? String(repoActiveVal).toLowerCase() !== 'no' : true,
+          createdAt: new Date().toISOString(),
+        };
         REPO_FIELDS.forEach(f => data[f.k] = String(row[f.l]||row[f.k]||''));
         if (!data.repositoryTitle) continue;
         const ref = await window._db.collection(REPO_COL).add(data);
