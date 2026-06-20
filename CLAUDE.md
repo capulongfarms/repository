@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-A single-file web app (`index.html`, ~1532 lines) for managing portal credentials and software repository metadata. All logic, styles, and markup live in one file with no build step. Firebase Firestore is the primary datastore; localStorage is the offline fallback. Deployed on GitHub Pages at `https://capulongfarms.github.io/repository/`.
+A single-file web app (`index.html`, ~1537 lines) for managing portal credentials and software repository metadata. All logic, styles, and markup live in one file with no build step. Firebase Firestore is the primary datastore; localStorage is the offline fallback. Deployed on GitHub Pages at `https://capulongfarms.github.io/repository/`.
 
 ## Running the App
 
@@ -16,7 +16,7 @@ Open `index.html` directly in a browser — `file://` protocol works. No server 
 
 **Four Firestore collections:**
 - `portal_records` — credential entries (name, url, username, password, otp, remarks, active). The `password` field is AES-GCM encrypted before every write. The `active` boolean (default `true`) controls visibility in the table. Legacy records with old field names (portalDescription, portalAddress, loginAccount) are auto-migrated on load via `migratePortalFields()`, which also back-fills `active: true` on records that predate the field.
-- `repo_records` — repository metadata (17 fields: local paths, VS Code workspace, GitHub, Firebase project ID, Cloudflare, Railway, PayMongo, etc.) plus an `active` boolean (default `true`). Each record also carries `createdAt` and `lastModified` timestamps (auto-set; not in `REPO_FIELDS`, excluded from export/import).
+- `repo_records` — repository metadata (22 fields: local paths, VS Code workspace, GitHub, Firebase project ID, Cloudflare, Railway, PayMongo, status, primary URL, tech stack, deployment platform, auth method, data storage, remarks) plus an `active` boolean (default `true`). Each record also carries `createdAt` and `lastModified` timestamps (auto-set; not in `REPO_FIELDS`, excluded from export/import).
 - `backups` — snapshot documents for disaster recovery
 - `app_settings` — admin password hash (`passHash`) and app config
 
