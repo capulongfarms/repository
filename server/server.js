@@ -47,7 +47,9 @@ const ALLOW_UNAUTHENTICATED = process.env.ALLOW_UNAUTHENTICATED === '1';
 const DEV_STATIC_DIR = ALLOW_UNAUTHENTICATED ? (process.env.DEV_STATIC_DIR || '') : '';
 
 // An unknown collection is refused rather than created, so a typo fails loudly.
-const COLLECTIONS = new Set(['portal_records', 'repo_records', 'home_links', 'backups', 'app_settings']);
+// page_data: the saved browser data of the HTML collections pages, one record per
+// page (id = file name), written by the vm-storage add-on (collections/vm-storage.js).
+const COLLECTIONS = new Set(['portal_records', 'repo_records', 'home_links', 'backups', 'app_settings', 'page_data']);
 
 const MAX_BODY  = 16 * 1024 * 1024;   // backups hold a whole collection
 const MAX_OPS   = 5000;
@@ -261,6 +263,15 @@ async function handle(req, res) {
              : req.method === 'DELETE' ? 'delete' : null;
     if (!op) return send(res, 405, { error: 'method not allowed' });
     const data = op === 'delete' ? undefined : await readBody(req);
+    // Optional guard (used by vm-storage.js): X-Base-SavedAt names the version the
+    // writer started from; refuse with 409 if the record has changed since, so a
+    // stale tab can never overwrite newer data. "none" = the record must not exist.
+    const base = req.headers['x-base-savedat'];
+    if (base !== undefined) {
+      const cur = loadCol(col)[id];
+      const curAt = cur && typeof cur.savedAt === 'string' ? cur.savedAt : (cur ? '?' : 'none');
+      if (curAt !== base) return send(res, 409, { error: 'changed since', savedAt: curAt });
+    }
     const cols = {};
     applyOp(cols, { op, col, id, data });
     saveCol(col, cols[col]);

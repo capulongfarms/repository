@@ -23,7 +23,7 @@ $env:ALLOW_UNAUTHENTICATED='1'; $env:PORT='8766'; $env:DATA_DIR='<temp dir>'; $e
 - `repo_records` — repository metadata (22 fields: local paths, VS Code workspace, GitHub, Firebase project ID, Cloudflare, Railway, PayMongo, status, primary URL, tech stack, deployment platform, auth method, data storage, remarks) plus an `active` boolean (default `true`). Each record also carries `createdAt` and `lastModified` timestamps (auto-set; not in `REPO_FIELDS`, excluded from export/import).
 - `backups` — snapshot documents for disaster recovery
 - `app_settings` — admin password hash (`passHash`) and app config
-- `home_links` — hosted-portal links added from the Home tab (`+ Add Link`): name, url, description, icon, createdAt, lastModified. Add/Edit need no auth; Delete uses `requireAdmin`. Not part of Backup/Restore/Export.
+- `home_links` — hosted-portal links added from the Home tab (`+ Add Portal`): name, url, description, icon, createdAt, lastModified. Add/Edit need no auth; Delete uses `requireAdmin`. Not part of Backup/Restore/Export.
 
 **Auth layer:** SHA-256 password hashing (via SubtleCrypto), 5-attempt lockout, session stored in memory only (`S.adminSession`).
 
@@ -38,7 +38,7 @@ $env:ALLOW_UNAUTHENTICATED='1'; $env:PORT='8766'; $env:DATA_DIR='<temp dir>'; $e
 
 **Encryption migration:** `migrateEncryption()` re-encrypts all portal passwords when the admin password changes. Decrypts with the old key, re-encrypts with the new key, updates the password hash, and refreshes `S.cryptoKey` — all in one operation. Handles collections of any size via 500-doc batch chunks.
 
-**UI structure:** Tab-based navigation — Home (default), Overview (dashboard stats), Portal DB, Repository DB, Settings. Repository DB uses a split-panel layout (list on left, detail/edit on right). Modals handle add/edit for Portal DB. Settings tab order: Change Admin Password → Migrate Encryption Key → Portal Database → Repository Database → App Settings → App Information.
+**UI structure:** Tab-based navigation — Home (default), Overview (dashboard stats), Portals (portal DB), Repositories (repository DB), Settings. Repositories uses a split-panel layout (list on left, detail/edit on right). Modals handle add/edit for Portal DB. Settings tab order: Change Admin Password → Migrate Encryption Key → Portal Database → Repository Database → App Settings → App Information.
 
 **Active/inactive records:** Both databases support an `active` boolean field. Inactive records show as strikethrough (`opacity:.45; text-decoration:line-through` via `.inactive-row` CSS). Each toolbar has a "Show inactive" checkbox (`portal-show-inactive` / `repo-show-inactive`) — unchecked by default, so only active records are displayed. The portal modal has an "Active record" checkbox (`pf-active`). The repo detail panel shows a Status row (read-only badge in view mode, checkbox in edit mode). Export includes an `Active` column (`Yes`/`No`); import reads it back. `migratePortalFields()` and the repo localStorage fallback both back-fill `active: true` so old records are never accidentally hidden.
 
@@ -69,13 +69,15 @@ $env:ALLOW_UNAUTHENTICATED='1'; $env:PORT='8766'; $env:DATA_DIR='<temp dir>'; $e
 
 ## Firebase (retired)
 
-The old Firestore project `repository-15ce3` was emptied on 2026-12-03 (last state: `Files/firestore_backup_2026-12-03.json`). On the same day it was locked with deny-all rules (`allow read, write: if false`), so nothing can read or write it; the project itself still exists.
+The old Firestore project `repository-15ce3` was emptied on 2026-12-03 (last state: `Files/firestore_backup_2026-12-03.json`). On the same day it was locked with deny-all rules and then **deleted** by the owner (Google purges it after 30 days). The owner's decision: the GitHub Pages/Firebase version of this portal stays off forever — never re-enable it.
 
 ## Deployment
 
 **Primary (private): `https://repository.capulongfarms.org`** — self-hosted on web-server 192.168.0.123 (Caddy `@repository` block, files in `/srv/www/repository.capulongfarms.org`, Cloudflare tunnel "web apps", Cloudflare Access app "Repository" allowing the owner's email only; data service `capulongfarms-repository` on 127.0.0.1:8083 behind Caddy `/api/*`). Publish with `Publish-Repository.bat` (rebuilds collections.js, then runs `publish-repository.sh` in Git Bash; Twingate + `~/.ssh/id_nas`). It sends only index.html, robots.txt, collections.js and the files listed in it; Caddy 404s everything else. `publish-repository.sh --go-live` adds the tunnel line once, and refuses unless the Access gate already answers 302. Full procedure: `collections/Collections-Update-Runbook.pptx`.
 
 **Auto-publish of collections:** scheduled task "Repository collections sync" runs `Sync-Collections.ps1` (repo root, gitignored) daily at 21:10 (catches up if the PC was off). It fingerprints `collections/*.html`, index.html and collections.js (minus `generated`), and only when that changed runs Update-Collections.ps1 + `publish-repository.sh`; state in `collections/.last-sync`, log in `collections/sync.log`. It never touches git (collections are private).
+
+**Page data on the VM (`page_data`):** pages listed under `sync` in collections.js keep their browser localStorage on the VM. `publish-repository.sh` inlines `collections/vm-storage.js` as the first `<head>` script of the published copy only (masters untouched). It loads `/api/c/page_data/<file>` synchronously before the page runs, mirrors `localStorage.setItem/removeItem/clear` back with PUT about 1 s later, and sends `X-Base-SavedAt`; the server answers 409 if the record changed since, and the add-on then stores its copy as `<file>.unsynced-<time>` instead of overwriting. Opened from `file://` it does nothing. IndexedDB is not synced: for pages in the add-on's `NO_IDB` list (Expenses.html) `indexedDB.open` is made to fail, so the page uses its own localStorage fallback, which is synced. Solar is not synced (its records are a .db file on disk; IndexedDB only remembers the file handle).
 
 **Off-VM data copy:** Windows scheduled task "Repository data backup" (daily 21:00, catches up when the PC was off) runs `server/deploy/Pull-RepositoryBackup.ps1`, which pulls the data JSON files over SSH into `Files/vm-backups/repository-data-<stamp>.tar.gz` (kept only when changed, 90 days; log in `backup.log`). Passwords stay encrypted in it.
 

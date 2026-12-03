@@ -266,11 +266,16 @@ main{flex:1;overflow:hidden;}
 .db-card .dbc-badge{margin-left:auto;font-size:1.1rem;font-weight:700;font-family:var(--mono);color:var(--accent);}
 
 /* HOME */
-.home-section{margin-bottom:22px;}
-.home-section-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
-.home-section-head h3{font-size:.82rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.06em;}
-.home-section-head .hs-count{font-size:.72rem;color:var(--text3);font-family:var(--mono);}
-.home-section-head .hs-note{font-size:.7rem;color:var(--text3);margin-left:auto;}
+.home-section{margin-bottom:26px;}
+/* Section bar: a lighter band so Hosted Portals and HTML Collections read as two groups */
+.home-section-head{display:flex;align-items:center;gap:8px;margin-bottom:12px;
+  background:#34405a;background:color-mix(in srgb, var(--hs-accent,var(--accent)) 22%, #2c3650);
+  border:1px solid var(--border2);border-left:4px solid var(--hs-accent,var(--accent));
+  border-radius:8px;padding:8px 12px;}
+.home-section.links .home-section-head{--hs-accent:var(--accent2);}
+.home-section-head h3{font-size:.82rem;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:.06em;}
+.home-section-head .hs-count{font-size:.72rem;color:var(--text2);font-family:var(--mono);}
+.home-section-head .hs-note{font-size:.7rem;color:var(--text2);margin-left:auto;}
 .home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;}
 .home-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
   padding:14px 15px 12px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;
@@ -278,15 +283,25 @@ main{flex:1;overflow:hidden;}
 .home-card::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--hc-accent,var(--accent));}
 .home-card:hover{transform:translateY(-2px);border-color:var(--border2);box-shadow:var(--shadow);}
 .home-card.link{--hc-accent:var(--accent2);}
+.home-card.fallback{--hc-accent:var(--warn);background:repeating-linear-gradient(135deg,transparent 0 10px,rgba(255,255,255,.018) 10px 20px),var(--card);}
+.home-card .hc-badge{display:inline-block;margin-top:4px;font-size:.58rem;font-weight:700;letter-spacing:.08em;padding:1px 6px;border-radius:4px;color:var(--warn);border:1px solid var(--warn);}
 .home-card.pinned{--hc-accent:var(--warn);border-color:var(--border2);}
 .home-card .hc-top{display:flex;align-items:flex-start;gap:10px;}
 .home-card .hc-icon{font-size:1.35rem;width:38px;height:38px;flex-shrink:0;display:flex;align-items:center;justify-content:center;
   background:var(--bg3);border-radius:9px;}
+.home-card .hc-icon img{width:100%;height:100%;object-fit:cover;border-radius:50%;}
 .home-card .hc-title{font-size:.86rem;font-weight:600;line-height:1.35;}
 .home-card .hc-meta{font-size:.66rem;color:var(--text3);font-family:var(--mono);margin-top:2px;overflow-wrap:anywhere;}
 .home-card .hc-desc{font-size:.74rem;color:var(--text2);line-height:1.45;flex:1;}
 .home-card .hc-actions{display:flex;gap:5px;align-items:center;margin-top:4px;}
 .home-card .hc-actions a.btn{text-decoration:none;}
+.home-card a.hc-open{color:inherit;text-decoration:none;}
+.home-card a.hc-open::after{content:"";position:absolute;inset:0;z-index:1;}
+.home-card a.hc-open:focus-visible{outline:none;}
+.home-card:has(a.hc-open){cursor:pointer;}
+.home-card:has(a.hc-open:focus-visible){outline:2px solid var(--accent);outline-offset:2px;}
+.home-card .hc-actions .btn, .home-card .hc-actions span{position:relative;z-index:2;}
+.home-card .hc-go{margin-left:4px;color:var(--text3);font-weight:400;}
 .home-empty{background:var(--card);border:1px dashed var(--border2);border-radius:var(--radius);
   padding:16px 18px;font-size:.78rem;color:var(--text2);line-height:1.7;}
 .home-empty code{font-family:var(--mono);font-size:.74rem;background:var(--bg3);padding:1px 5px;border-radius:4px;color:var(--text);}
@@ -370,8 +385,8 @@ main{flex:1;overflow:hidden;}
     <nav class="nav-tabs">
       <button class="nav-btn active" onclick="showTab('home',this)">🏠 Home</button>
       <button class="nav-btn" onclick="showTab('overview',this)">📊 Overview</button>
-      <button class="nav-btn" onclick="showTab('portal',this)">🌐 Portal DB</button>
-      <button class="nav-btn" onclick="showTab('repository',this)">📦 Repository</button>
+      <button class="nav-btn" onclick="showTab('portal',this)">🌐 Portals</button>
+      <button class="nav-btn" onclick="showTab('repository',this)">📦 Repositories</button>
       <button class="nav-btn" onclick="showTab('settings',this)">⚙️ Settings</button>
     </nav>
     <div class="header-right">
@@ -387,16 +402,16 @@ main{flex:1;overflow:hidden;}
         <span class="page-title">Home — Collections &amp; Portals</span>
         <div class="toolbar">
           <div class="search-box">🔍<input type="text" id="home-search" placeholder="Search…" oninput="renderHome()"/></div>
-          <button class="btn btn-primary" onclick="openLinkModal()">+ Add Link</button>
+          <button class="btn btn-primary" onclick="openLinkModal()">+ Add Portal</button>
         </div>
+      </div>
+      <div class="home-section links">
+        <div class="home-section-head"><h3>🔗 Hosted Portals</h3><span class="hs-count" id="home-links-count"></span></div>
+        <div id="home-links"></div>
       </div>
       <div class="home-section">
         <div class="home-section-head"><h3>📄 HTML Collections</h3><span class="hs-count" id="home-files-count"></span><span class="hs-note" id="home-files-note"></span></div>
         <div id="home-files"></div>
-      </div>
-      <div class="home-section">
-        <div class="home-section-head"><h3>🔗 Hosted Portals &amp; Links</h3><span class="hs-count" id="home-links-count"></span></div>
-        <div id="home-links"></div>
       </div>
     </div>
 
@@ -601,7 +616,7 @@ main{flex:1;overflow:hidden;}
 <div class="modal-overlay" id="link-modal">
   <div class="modal" style="max-width:520px;">
     <div class="modal-header">
-      <span class="modal-title" id="lm-title">Add Link</span>
+      <span class="modal-title" id="lm-title">Add Portal</span>
       <button class="modal-close" onclick="closeModal('link-modal')">✕</button>
     </div>
     <div class="modal-body">
@@ -940,7 +955,7 @@ async function loadAllData() {
 // Files come from collections/collections.js (Update-Collections.ps1).
 // Links come from two places, shown together:
 //   - the manifest's "links" (edited by hand or with -AddLink): read-only here
-//   - Firestore home_links (added with "+ Add Link"): editable here
+//   - Firestore home_links (added with "+ Add Portal"): editable here
 async function loadLinks() {
   const snap = await window._db.collection(LINKS_COL).get();
   S.homeLinks = snap.docs.map(d => ({id: d.id, ...d.data()}));
@@ -952,13 +967,21 @@ function homeIcon(text, fallback) {
   const map = [
     [/dashboard/, '📊'], [/financ|expense|budget|money|opex/, '💰'], [/attendance/, '🗓️'], [/task|todo/, '✅'],
     [/dome|geodesic/, '🔺'], [/hajj|umrah|mecca|makkah/, '🕋'], [/atlas|histor|map/, '🗺️'],
-    [/vendor|supplier/, '🏪'], [/solar|grid|energy|electric|power/, '☀️'], [/automation|iot|sensor/, '⚙️'],
+    [/vendor|supplier/, '🏪'], [/\bbms\b|business/, '💼'], [/solar|grid|energy|electric|power/, '☀️'], [/automation|iot|sensor/, '⚙️'],
     [/family|tree|geno/, '🌳'], [/gallery|photo|video/, '🖼️'], [/recipe|halal|food/, '🍲'],
-    [/book|library/, '📚'], [/diabet|health|medic/, '🩺'],
+    [/book|library/, '📚'], [/academy|school|college/, '🎓'], [/diabet|health|medic/, '🩺'],
     [/planter|garden|plant|soil|farm/, '🌱']   // last: "capulongfarms" is in many names
   ];
   for (const [re, ic] of map) if (re.test(t)) return ic;
   return fallback;
+}
+
+// An icon is an emoji, or a small embedded picture (data:image/png|jpeg|webp|gif;base64,...).
+// Pictures are only accepted in that exact form, so nothing outside the page is loaded.
+function iconHtml(icon, fallback) {
+  const v = String(icon || '').trim();
+  if (/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]+$/.test(v)) return `<img src="${v}" alt="">`;
+  return esc(v || fallback);
 }
 
 function safeUrl(u) {
@@ -999,11 +1022,10 @@ function renderHome() {
       const href = COLLECTIONS_DIR + encodeURIComponent(f.file);
       const pinned = rank(f) < 1e6;
       return `<div class="home-card${pinned ? ' pinned' : ''}">
-        <div class="hc-top"><div class="hc-icon">${esc(f.icon || homeIcon(title + ' ' + f.file, '📄'))}</div>
-          <div><div class="hc-title">${pinned ? '📌 ' : ''}${esc(title)}</div>
+        <div class="hc-top"><div class="hc-icon">${iconHtml(f.icon, homeIcon(title + ' ' + f.file, '📄'))}</div>
+          <div><div class="hc-title"><a class="hc-open" href="${href}" target="_blank" rel="noopener" title="Open ${esc(title)}">${pinned ? '📌 ' : ''}${esc(title)}<span class="hc-go">${arrow}</span></a></div>
           <div class="hc-meta">${esc(f.file)} · ${fmtSize(f.sizeKB)}${f.modified ? ' · ' + esc(String(f.modified).slice(0,10)) : ''}</div></div></div>
         ${f.description ? `<div class="hc-desc">${esc(f.description)}</div>` : '<div class="hc-desc"></div>'}
-        <div class="hc-actions"><a class="btn btn-primary btn-sm" href="${href}" target="_blank" rel="noopener">Open ${arrow}</a></div>
       </div>`;
     }).join('') + '</div>' : '<div class="home-empty">No collection matches the search.</div>';
   }
@@ -1021,20 +1043,20 @@ function renderHome() {
       ? `<span style="font-size:.64rem;color:var(--text3);margin-left:auto;" title="From collections.js (edit there or with Update-Collections.ps1)">collections.js</span>`
       : `<button class="btn btn-ghost btn-sm" onclick="openLinkModal('${esc(l.id)}')">✏️</button>
          <button class="btn btn-ghost btn-sm" onclick="deleteLink('${esc(l.id)}')">🗑</button>`;
-    return `<div class="home-card link">
-      <div class="hc-top"><div class="hc-icon">${esc(l.icon || homeIcon(l.name, '🔗'))}</div>
-        <div><div class="hc-title">${esc(l.name)}</div><div class="hc-meta">${esc(host)}</div></div></div>
+    return `<div class="home-card link${l.fallback ? ' fallback' : ''}">
+      <div class="hc-top"><div class="hc-icon">${iconHtml(l.icon, homeIcon(l.name, '🔗'))}</div>
+        <div><div class="hc-title">${url ? `<a class="hc-open" href="${esc(url)}" target="_blank" rel="noopener" title="Open ${esc(l.name)}">${esc(l.name)}<span class="hc-go">${arrow}</span></a>` : esc(l.name)}</div><div class="hc-meta">${esc(host)}</div>${l.fallback ? '<span class="hc-badge" title="Backup copy: use it only when the main portal is down">FALLBACK</span>' : ''}</div></div>
       <div class="hc-desc">${esc(l.description||'')}</div>
-      <div class="hc-actions">${url ? `<a class="btn btn-success btn-sm" href="${esc(url)}" target="_blank" rel="noopener">Open ${arrow}</a>` : '<span style="font-size:.72rem;color:var(--danger);">Invalid URL</span>'}${actions}</div>
+      <div class="hc-actions">${url ? '' : '<span style="font-size:.72rem;color:var(--danger);">Invalid URL</span>'}${actions}</div>
     </div>`;
-  }).join('') + '</div>' : `<div class="home-empty">${q ? 'No link matches the search.' : 'No links yet. Click <b>+ Add Link</b> to add a separately hosted portal.'}</div>`;
+  }).join('') + '</div>' : `<div class="home-empty">${q ? 'No portal matches the search.' : 'No portals yet. Click <b>+ Add Portal</b> to add a separately hosted portal.'}</div>`;
 }
 
 let _lmEditId = null;
 function openLinkModal(id) {
   const l = id ? S.homeLinks.find(x => x.id === id) : null;
   _lmEditId = l ? l.id : null;
-  document.getElementById('lm-title').textContent = l ? 'Edit Link' : 'Add Link';
+  document.getElementById('lm-title').textContent = l ? 'Edit Portal' : 'Add Portal';
   document.getElementById('lf-name').value = l?.name || '';
   document.getElementById('lf-url').value  = l?.url || '';
   document.getElementById('lf-desc').value = l?.description || '';
@@ -1065,7 +1087,7 @@ async function saveLink() {
     await loadLinks();
     closeModal('link-modal');
     renderHome();
-    toast('Link saved', 'success');
+    toast('Portal saved', 'success');
   } catch(e) { toast('Save error: ' + e.message, 'error'); }
   showLoading(false);
 }
@@ -1073,13 +1095,13 @@ async function saveLink() {
 function deleteLink(id) {
   const l = S.homeLinks.find(x => x.id === id);
   if (!l) return;
-  requireAdmin(() => confirmDo('Delete the link "' + l.name + '"?', async () => {
+  requireAdmin(() => confirmDo('Delete the portal "' + l.name + '"?', async () => {
     showLoading(true, 'Deleting…');
     try {
       await window._db.collection(LINKS_COL).doc(id).delete();
       await loadLinks();
       renderHome();
-      toast('Link deleted', 'success');
+      toast('Portal deleted', 'success');
     } catch(e) { toast('Delete error: ' + e.message, 'error'); }
     showLoading(false);
   }));
@@ -1258,7 +1280,8 @@ async function loadRepo() {
 function renderRepoList() {
   const q = (document.getElementById('repo-search').value || '').toLowerCase();
   const showInactive = document.getElementById('repo-show-inactive').checked;
-  let recs = [...S.repoRecords];
+  let recs = [...S.repoRecords].sort((a,b) =>
+    String(a.repositoryTitle||'').localeCompare(String(b.repositoryTitle||''), undefined, {sensitivity:'base', numeric:true}));
   if (!showInactive) recs = recs.filter(r => r.active !== false);
   if (q) recs = recs.filter(r =>
     (r.repositoryTitle||'').toLowerCase().includes(q) ||
@@ -1348,7 +1371,13 @@ function renderRepoPanel() {
 function fmtField(k, v) {
   if (!v) return '<span style="color:var(--text3)">—</span>';
   if (String(v).match(/^https?:\/\//)) return `<a href="${esc(v)}" target="_blank">${esc(v)}</a>`;
-  return esc(v);
+  return markPwSlot(esc(v));
+}
+// "[type password here]" is a placeholder left in a record where a password belongs:
+// shown in red so it is easy to spot. Takes already-escaped HTML.
+const PW_SLOT = '[type password here]';
+function markPwSlot(html) {
+  return String(html).split(PW_SLOT).join(`<span style="color:var(--danger);font-weight:700;">${PW_SLOT}</span>`);
 }
 
 function startRepoEdit() {
@@ -1419,9 +1448,15 @@ async function newRepoRecord() {
 //  OVERVIEW
 // ═══════════════════════════════════════════════════
 function renderOverview() {
+  const M = window.COLLECTIONS;
+  const nPages = M && Array.isArray(M.files) ? M.files.length : 0;
+  const nManifestLinks = M && Array.isArray(M.links) ? M.links.length : 0;
+  const nLinks = nManifestLinks + S.homeLinks.length;
   document.getElementById('ov-stats').innerHTML = `
     <div class="stat-card accent"><div class="s-label">Portal Records</div><div class="s-value">${S.portalRecords.length}</div><div class="s-sub">Portals &amp; emails</div></div>
     <div class="stat-card success"><div class="s-label">Repositories</div><div class="s-value">${S.repoRecords.length}</div><div class="s-sub">Repo entries</div></div>
+    <div class="stat-card accent" style="cursor:pointer" onclick="showTab('home',document.querySelector('.nav-btn'))" title="Open the Home tab"><div class="s-label">HTML Collections</div><div class="s-value">${M ? nPages : '—'}</div><div class="s-sub">${M ? 'Pages on the Home tab' : 'collections.js not found'}</div></div>
+    <div class="stat-card success" style="cursor:pointer" onclick="showTab('home',document.querySelector('.nav-btn'))" title="Open the Home tab"><div class="s-label">Hosted Portals</div><div class="s-value">${nLinks}</div><div class="s-sub">${nManifestLinks} built-in · ${S.homeLinks.length} added</div></div>
     <div class="stat-card warn"><div class="s-label">Total Records</div><div class="s-value">${S.portalRecords.length + S.repoRecords.length}</div><div class="s-sub">All databases</div></div>
     <div class="stat-card purple"><div class="s-label">Data store</div><div class="s-value" style="font-size:.9rem;">🟢 Home VM</div><div class="s-sub">repository.capulongfarms.org</div></div>`;
 
@@ -1447,13 +1482,13 @@ async function backupPortal() {
     const data = await Promise.all(S.portalRecords.map(async r => ({...r, password: await encryptField(r.password)})));
     if (data.some(r => r.password && !String(r.password).startsWith('enc:'))) throw new Error('not signed in: cannot encrypt the backup');
     await window._db.collection(BACKUP_COL).doc('portal_backup').set({data, backedAt: new Date().toISOString()});
-    toast('Portal DB backed up on the server', 'success');
+    toast('Portals backed up on the server', 'success');
   } catch(e) { toast('Backup error: '+e.message, 'error'); }
   showLoading(false);
 }
 
 async function restorePortal() {
-  confirmDo('Restore Portal DB from the server backup? Current data will be replaced.', async () => {
+  confirmDo('Restore Portals from the server backup? Current data will be replaced.', async () => {
     showLoading(true, 'Restoring…');
     try {
       const snap = await window._db.collection(BACKUP_COL).doc('portal_backup').get();
@@ -1530,13 +1565,13 @@ async function backupRepo() {
   showLoading(true, 'Backing up…');
   try {
     await window._db.collection(BACKUP_COL).doc('repo_backup').set({data: S.repoRecords, backedAt: new Date().toISOString()});
-    toast('Repository DB backed up', 'success');
+    toast('Repositories backed up', 'success');
   } catch(e) { toast('Error: '+e.message, 'error'); }
   showLoading(false);
 }
 
 async function restoreRepo() {
-  confirmDo('Restore Repository DB from backup?', async () => {
+  confirmDo('Restore Repositories from backup?', async () => {
     showLoading(true, 'Restoring…');
     try {
       const snap = await window._db.collection(BACKUP_COL).doc('repo_backup').get();
@@ -1604,7 +1639,7 @@ async function handleRepoImport(inp) {
 
 async function clearPortal() {
   confirmDo('CLEAR ALL portal records from the server? This permanently deletes every entry and cannot be undone.', async () => {
-    showLoading(true, 'Clearing Portal DB…');
+    showLoading(true, 'Clearing Portals…');
     try {
       const snap = await window._db.collection(PORTAL_COL).get();
       const chunks = [];
@@ -1618,7 +1653,7 @@ async function clearPortal() {
       S.portalRecords = [];
       localStorage.removeItem('portalCache');
       renderPortalTable(); renderOverview();
-      toast('Portal DB cleared (' + snap.docs.length + ' records deleted)', 'success');
+      toast('Portals cleared (' + snap.docs.length + ' records deleted)', 'success');
     } catch(e) { toast('Error: ' + e.message, 'error'); }
     showLoading(false);
   });
@@ -1626,7 +1661,7 @@ async function clearPortal() {
 
 async function clearRepo() {
   confirmDo('CLEAR ALL repository records from the server? This permanently deletes every entry and cannot be undone.', async () => {
-    showLoading(true, 'Clearing Repository DB…');
+    showLoading(true, 'Clearing Repositories…');
     try {
       const snap = await window._db.collection(REPO_COL).get();
       const chunks = [];
@@ -1641,7 +1676,7 @@ async function clearRepo() {
       S.selectedRepoId = null;
       localStorage.removeItem('repoCache');
       renderRepoList(); renderRepoPanel(); renderOverview();
-      toast('Repository DB cleared (' + snap.docs.length + ' records deleted)', 'success');
+      toast('Repositories cleared (' + snap.docs.length + ' records deleted)', 'success');
     } catch(e) { toast('Error: ' + e.message, 'error'); }
     showLoading(false);
   });
