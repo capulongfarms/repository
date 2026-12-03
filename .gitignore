@@ -14,3 +14,4 @@ collections/
 Files/
 publish-repository.sh
 Publish-Repository.bat
+Sync-Collections.ps1
