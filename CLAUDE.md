@@ -75,6 +75,8 @@ The old Firestore project `repository-15ce3` was emptied on 2026-12-03 (last sta
 
 **Primary (private): `https://repository.capulongfarms.org`** — self-hosted on web-server 192.168.0.123 (Caddy `@repository` block, files in `/srv/www/repository.capulongfarms.org`, Cloudflare tunnel "web apps", Cloudflare Access app "Repository" allowing the owner's email only; data service `capulongfarms-repository` on 127.0.0.1:8083 behind Caddy `/api/*`). Publish with `Publish-Repository.bat` (rebuilds collections.js, then runs `publish-repository.sh` in Git Bash; Twingate + `~/.ssh/id_nas`). It sends only index.html, robots.txt, collections.js and the files listed in it; Caddy 404s everything else. `publish-repository.sh --go-live` adds the tunnel line once, and refuses unless the Access gate already answers 302. Full procedure: `collections/Collections-Update-Runbook.pptx`.
 
+**Off-VM data copy:** Windows scheduled task "Repository data backup" (daily 21:00, catches up when the PC was off) runs `server/deploy/Pull-RepositoryBackup.ps1`, which pulls the data JSON files over SSH into `Files/vm-backups/repository-data-<stamp>.tar.gz` (kept only when changed, 90 days; log in `backup.log`). Passwords stay encrypted in it.
+
 `collections/`, `Files/` and the publish scripts are in `.gitignore` — never commit them (the GitHub repo is public).
 
 **GitHub (public, code only):** `capulongfarms/repository`, remote `https://github.com/capulongfarms/repository.git`. Kept by the owner as a code fallback in case the VM fails. GitHub Pages was turned off on 2026-12-03 (`capulongfarms.github.io/repository` no longer serves the app); pushing to `main` deploys nothing.
