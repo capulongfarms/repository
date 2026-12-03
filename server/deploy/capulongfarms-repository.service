@@ -1,0 +1,35 @@
+# /etc/systemd/system/capulongfarms-repository.service
+# Capulong Farms repository service - Node behind Caddy + Cloudflare Tunnel
+# Serves /api/* for https://repository.capulongfarms.org (replaces Firestore).
+# Same pattern as capulongfarms-automation.service.
+#
+# Install: server/deploy/sync-repository-server.sh --install
+# Settings live in /etc/capulongfarms-repository.env (root:root, chmod 600).
+
+[Unit]
+Description=Capulong Farms repository service (repository.capulongfarms.org/api)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=repository
+Group=repository
+WorkingDirectory=/srv/app/capulongfarms-repository
+ExecStart=/usr/bin/node /srv/app/capulongfarms-repository/server.js
+EnvironmentFile=/etc/capulongfarms-repository.env
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=capulongfarms-repository
+
+# Hardening: the service only needs its own data directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/data/capulongfarms-repository
+
+[Install]
+WantedBy=multi-user.target

@@ -6,29 +6,72 @@
 <title>Repository Portal — Capulong</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<!-- Firebase SDK (compat version — no module import needed, works with file:// and GitHub Pages) -->
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<!-- Data store: the farm's own repository service on the home VM (server/server.js),
+     at /api on this same site, behind Cloudflare Access. No Firebase since 2026-12-03.
+     window._db mimics the few Firestore calls this page uses (collection/doc get, set,
+     update, delete, add, batch), so the rest of the code is unchanged. Same-origin:
+     the Access session cookie rides along and nothing here holds a credential. -->
 <script>
 (function(){
-  const cfg = {
-    apiKey:"AIzaSyASz6IlNViUkRvDx6OHNZA7HSHeq8cp2Pk",
-    authDomain:"repository-15ce3.firebaseapp.com",
-    projectId:"repository-15ce3",
-    storageBucket:"repository-15ce3.firebasestorage.app",
-    messagingSenderId:"329610251539",
-    appId:"1:329610251539:web:6200eed3940b07f0e5dee6"
-  };
-  try {
-    firebase.initializeApp(cfg);
-    window._db = firebase.firestore();
-    // Enable offline persistence (compat API)
-    window._db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
-    window._firebaseReady = true;
-  } catch(e) {
-    console.warn('Firebase init error:', e);
-    window._firebaseReady = false;
+  const API = '/api';
+
+  async function call(method, path, body) {
+    let r;
+    try {
+      r = await fetch(API + path, {
+        method,
+        headers: body === undefined ? {} : {'Content-Type': 'application/json'},
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+    } catch (e) {
+      // An expired Access session redirects to the login page on another origin,
+      // which fetch reports as a network error: "offline" and "signed out" look alike.
+      throw new Error('cannot reach the repository server (offline, or the sign-in expired: reload the page)');
+    }
+    let j = null;
+    try { j = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error((j && j.error) || ('server answered HTTP ' + r.status));
+    return j;
   }
+  const enc = s => encodeURIComponent(s);
+
+  function snapOf(ref, exists, data) {
+    return { id: ref.id, ref, exists, data: () => (exists ? data : undefined) };
+  }
+
+  class DocRef {
+    constructor(col, id) { this.col = col; this.id = id; }
+    get path() { return '/c/' + enc(this.col) + '/' + enc(this.id); }
+    async get()  { const j = await call('GET', this.path); return snapOf(this, !!j.exists, j.data); }
+    set(data, opt) { return call('PUT', this.path + (opt && opt.merge ? '?merge=1' : ''), data); }
+    update(data) { return call('PATCH', this.path, data); }
+    delete()     { return call('DELETE', this.path); }
+  }
+
+  class ColRef {
+    constructor(col) { this.col = col; }
+    doc(id) { return new DocRef(this.col, id); }
+    async get() {
+      const j = await call('GET', '/c/' + enc(this.col));
+      const docs = j.docs.map(d => snapOf(new DocRef(this.col, d.id), true, d.data));
+      return { docs, size: docs.length, empty: !docs.length, forEach: f => docs.forEach(f) };
+    }
+    async add(data) { const j = await call('POST', '/c/' + enc(this.col), data); return new DocRef(this.col, j.id); }
+  }
+
+  class Batch {
+    constructor() { this.ops = []; }
+    set(ref, data, opt) { this.ops.push({op: opt && opt.merge ? 'merge' : 'set', col: ref.col, id: ref.id, data}); return this; }
+    update(ref, data)   { this.ops.push({op: 'update', col: ref.col, id: ref.id, data}); return this; }
+    delete(ref)         { this.ops.push({op: 'delete', col: ref.col, id: ref.id}); return this; }
+    commit() { return this.ops.length ? call('POST', '/batch', {ops: this.ops}) : Promise.resolve({ok: true}); }
+  }
+
+  window._db = { collection: c => new ColRef(c), batch: () => new Batch() };
+  // Opened from the PC (file://) there is no /api: the page shows its last local copy.
+  window._dbReady = location.protocol === 'http:' || location.protocol === 'https:';
 })();
 </script>
 <style>
@@ -222,6 +265,32 @@ main{flex:1;overflow:hidden;}
 .db-card .dbc-count{font-size:.76rem;color:var(--text2);}
 .db-card .dbc-badge{margin-left:auto;font-size:1.1rem;font-weight:700;font-family:var(--mono);color:var(--accent);}
 
+/* HOME */
+.home-section{margin-bottom:22px;}
+.home-section-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+.home-section-head h3{font-size:.82rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.06em;}
+.home-section-head .hs-count{font-size:.72rem;color:var(--text3);font-family:var(--mono);}
+.home-section-head .hs-note{font-size:.7rem;color:var(--text3);margin-left:auto;}
+.home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;}
+.home-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:14px 15px 12px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;
+  transition:transform .15s,border-color .15s,box-shadow .15s;}
+.home-card::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--hc-accent,var(--accent));}
+.home-card:hover{transform:translateY(-2px);border-color:var(--border2);box-shadow:var(--shadow);}
+.home-card.link{--hc-accent:var(--accent2);}
+.home-card.pinned{--hc-accent:var(--warn);border-color:var(--border2);}
+.home-card .hc-top{display:flex;align-items:flex-start;gap:10px;}
+.home-card .hc-icon{font-size:1.35rem;width:38px;height:38px;flex-shrink:0;display:flex;align-items:center;justify-content:center;
+  background:var(--bg3);border-radius:9px;}
+.home-card .hc-title{font-size:.86rem;font-weight:600;line-height:1.35;}
+.home-card .hc-meta{font-size:.66rem;color:var(--text3);font-family:var(--mono);margin-top:2px;overflow-wrap:anywhere;}
+.home-card .hc-desc{font-size:.74rem;color:var(--text2);line-height:1.45;flex:1;}
+.home-card .hc-actions{display:flex;gap:5px;align-items:center;margin-top:4px;}
+.home-card .hc-actions a.btn{text-decoration:none;}
+.home-empty{background:var(--card);border:1px dashed var(--border2);border-radius:var(--radius);
+  padding:16px 18px;font-size:.78rem;color:var(--text2);line-height:1.7;}
+.home-empty code{font-family:var(--mono);font-size:.74rem;background:var(--bg3);padding:1px 5px;border-radius:4px;color:var(--text);}
+
 /* SETTINGS */
 .settings-section{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
   padding:16px 18px;margin-bottom:14px;}
@@ -286,7 +355,7 @@ main{flex:1;overflow:hidden;}
 <!-- LOADING -->
 <div id="loading-overlay">
   <div class="spinner"></div>
-  <span id="loading-text">Syncing with Firebase…</span>
+  <span id="loading-text">Loading from the repository server…</span>
 </div>
 
 <!-- APP -->
@@ -299,7 +368,8 @@ main{flex:1;overflow:hidden;}
     </div>
     <span class="app-title">📁 Repository Portal</span>
     <nav class="nav-tabs">
-      <button class="nav-btn active" onclick="showTab('overview',this)">📊 Overview</button>
+      <button class="nav-btn active" onclick="showTab('home',this)">🏠 Home</button>
+      <button class="nav-btn" onclick="showTab('overview',this)">📊 Overview</button>
       <button class="nav-btn" onclick="showTab('portal',this)">🌐 Portal DB</button>
       <button class="nav-btn" onclick="showTab('repository',this)">📦 Repository</button>
       <button class="nav-btn" onclick="showTab('settings',this)">⚙️ Settings</button>
@@ -311,8 +381,27 @@ main{flex:1;overflow:hidden;}
   </header>
   <main>
 
+    <!-- HOME -->
+    <div class="dashboard active" id="tab-home">
+      <div class="page-header">
+        <span class="page-title">Home — Collections &amp; Portals</span>
+        <div class="toolbar">
+          <div class="search-box">🔍<input type="text" id="home-search" placeholder="Search…" oninput="renderHome()"/></div>
+          <button class="btn btn-primary" onclick="openLinkModal()">+ Add Link</button>
+        </div>
+      </div>
+      <div class="home-section">
+        <div class="home-section-head"><h3>📄 HTML Collections</h3><span class="hs-count" id="home-files-count"></span><span class="hs-note" id="home-files-note"></span></div>
+        <div id="home-files"></div>
+      </div>
+      <div class="home-section">
+        <div class="home-section-head"><h3>🔗 Hosted Portals &amp; Links</h3><span class="hs-count" id="home-links-count"></span></div>
+        <div id="home-links"></div>
+      </div>
+    </div>
+
     <!-- OVERVIEW -->
-    <div class="dashboard active" id="tab-overview">
+    <div class="dashboard" id="tab-overview">
       <div class="page-header"><span class="page-title">Overview Dashboard</span></div>
       <div class="cards-row" id="ov-stats"></div>
       <div class="overview-section"><h3>Databases</h3><div id="ov-db-cards"></div></div>
@@ -411,7 +500,7 @@ main{flex:1;overflow:hidden;}
           <div>② <b>Migrate Encryption Key</b> — re-encrypts all records + changes password in one step</div>
           <div style="margin-top:8px;color:var(--text2);font-weight:600;margin-bottom:3px;">Manual approach (without migration tool):</div>
           <div>① <b>Export</b> — save local Excel backup</div>
-          <div>② <b>Clear All</b> — wipe Firebase</div>
+          <div>② <b>Clear All</b> — wipe the server copy</div>
           <div>③ <b>Change Admin Password</b> — update password hash</div>
           <div>④ <b>Re-import</b> — data comes back encrypted with new key</div>
         </div>
@@ -450,8 +539,9 @@ main{flex:1;overflow:hidden;}
       <div class="settings-section">
         <h3>ℹ️ App Information</h3>
         <div style="font-size:.82rem;color:var(--text2);line-height:2;">
-          <div><b>Firebase Project:</b> repository-15ce3</div>
+          <div><b>Data store:</b> repository service on the home VM (/srv/data/capulongfarms-repository)</div>
           <div><b>Github:</b> capulongfarms / repository</div>
+          <div><b>Self-hosted:</b> repository.capulongfarms.org (Cloudflare Access, owner email only)</div>
           <div><b>Version:</b> 1.0.0</div>
         </div>
       </div>
@@ -503,6 +593,40 @@ main{flex:1;overflow:hidden;}
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeModal('portal-modal')">Cancel</button>
       <button class="btn btn-primary" onclick="savePortalRecord()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- LINK MODAL (Home tab) -->
+<div class="modal-overlay" id="link-modal">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-header">
+      <span class="modal-title" id="lm-title">Add Link</span>
+      <button class="modal-close" onclick="closeModal('link-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group" style="grid-column:1/-1">
+          <label>Name *</label>
+          <input type="text" id="lf-name" placeholder="e.g. Automation, Gallery…"/>
+        </div>
+        <div class="form-group" style="grid-column:1/-1">
+          <label>URL *</label>
+          <input type="text" id="lf-url" placeholder="https://…capulongfarms.org"/>
+        </div>
+        <div class="form-group" style="grid-column:1/-1">
+          <label>Description</label>
+          <textarea id="lf-desc" style="min-height:56px;"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Icon (emoji, optional)</label>
+          <input type="text" id="lf-icon" maxlength="4" placeholder="🔗"/>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('link-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveLink()">Save</button>
     </div>
   </div>
 </div>
@@ -575,6 +699,9 @@ main{flex:1;overflow:hidden;}
 <input type="file" id="fi-repo"   accept=".xlsx,.xls" style="display:none" onchange="handleRepoImport(this)"/>
 <input type="file" id="fi-settings" accept=".json"   style="display:none" onchange="handleSettingsRestore(this)"/>
 
+<!-- Home tab: list of local HTML collections, built by collections/Update-Collections.ps1.
+     Kept out of GitHub (.gitignore); missing there, so Home simply shows how to build it. -->
+<script src="collections/collections.js" onerror="window.COLLECTIONS=null"></script>
 <script>
 // ═══════════════════════════════════════════════════
 //  STATE
@@ -583,6 +710,8 @@ const PORTAL_COL  = 'portal_records';
 const REPO_COL    = 'repo_records';
 const SETTINGS_DOC= 'app_settings';
 const BACKUP_COL  = 'backups';
+const LINKS_COL   = 'home_links';
+const COLLECTIONS_DIR = 'collections/';
 
 const S = {
   adminSession: false,
@@ -591,6 +720,7 @@ const S = {
   lockUntil: 0,
   portalRecords: [],
   repoRecords: [],
+  homeLinks: [],
   portalSortField: 'name',
   portalSortDir: 1,
   selectedRepoId: null,
@@ -652,8 +782,11 @@ async function decryptField(val) {
 // ═══════════════════════════════════════════════════
 async function getHash() {
   if (S._hashCache) return S._hashCache;
-  // Try Firebase first
-  if (window._firebaseReady) {
+  // The server is the source of truth. The default password is only used when the
+  // server answers that no hash exists yet, never because it could not be reached
+  // (otherwise a network blip could overwrite the real hash with the default).
+  let serverSaysNone = false;
+  if (window._dbReady) {
     try {
       const snap = await window._db.collection(SETTINGS_DOC).doc('admin').get();
       if (snap.exists && snap.data().passHash) {
@@ -661,11 +794,13 @@ async function getHash() {
         localStorage.setItem('adminHash', S._hashCache);
         return S._hashCache;
       }
-    } catch(e) {}
+      serverSaysNone = true;
+    } catch(e) { console.warn('getHash:', e.message); }
   }
   const local = localStorage.getItem('adminHash');
   if (local) { S._hashCache = local; return local; }
-  // First time — hash default password
+  if (!serverSaysNone) throw new Error('Cannot reach the repository server to check the password');
+  // First time ever — hash default password
   const h = await sha256(DEFAULT_PW);
   await saveHash(h);
   return h;
@@ -674,10 +809,10 @@ async function getHash() {
 async function saveHash(h) {
   S._hashCache = h;
   localStorage.setItem('adminHash', h);
-  if (window._firebaseReady) {
+  if (window._dbReady) {
     try {
       await window._db.collection(SETTINGS_DOC).doc('admin').set({passHash: h}, {merge: true});
-    } catch(e) {}
+    } catch(e) { console.warn('saveHash:', e.message); }
   }
 }
 
@@ -701,7 +836,9 @@ async function tryLogin() {
   const pw = document.getElementById('auth-pw').value;
   if (!pw) { setAuthMsg('Please enter your password'); return; }
   const h = await sha256(pw);
-  const stored = await getHash();
+  let stored;
+  try { stored = await getHash(); }
+  catch(e) { setAuthMsg(e.message); return; }
   if (h === stored) {
     S.failCount = 0;
     S.adminSession = true;
@@ -757,6 +894,7 @@ function showTab(name, btn) {
   document.getElementById('tab-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'overview') renderOverview();
+  if (name === 'home') renderHome();
 }
 
 // ═══════════════════════════════════════════════════
@@ -776,21 +914,175 @@ function showLoading(show, txt) {
 //  LOAD ALL
 // ═══════════════════════════════════════════════════
 async function loadAllData() {
-  showLoading(true, 'Syncing with Firebase…');
+  showLoading(true, 'Loading from the repository server…');
   try {
-    await Promise.all([loadPortal(), loadRepo()]);
+    await Promise.all([loadPortal(), loadRepo(), loadLinks()]);
     setSyncStatus('ok');
   } catch(e) {
-    console.warn('Firebase load error:', e);
+    console.warn('Server load error:', e);
     setSyncStatus('error');
-    toast('Using local cache (Firebase sync failed)', 'warn');
-    S.portalRecords = JSON.parse(localStorage.getItem('portalCache') || '[]').map(migratePortalFields);
+    toast(window._dbReady ? 'Using local copy (server not reachable): ' + e.message : 'Opened from the PC: showing the last local copy (read-only)', 'warn');
+    S.portalRecords = await decryptPortal(JSON.parse(localStorage.getItem('portalCache') || '[]'));
+    cachePortal();   // an older version cached plaintext: rewrite it encrypted
     S.repoRecords   = JSON.parse(localStorage.getItem('repoCache') || '[]').map(r => { if (r.active===undefined) r.active=true; return r; });
+    S.homeLinks     = JSON.parse(localStorage.getItem('linksCache') || '[]');
   }
   showLoading(false);
+  renderHome();
   renderPortalTable();
   renderRepoList();
   renderOverview();
+}
+
+// ═══════════════════════════════════════════════════
+//  HOME — HTML collections (manifest) + hosted portal links
+// ═══════════════════════════════════════════════════
+// Files come from collections/collections.js (Update-Collections.ps1).
+// Links come from two places, shown together:
+//   - the manifest's "links" (edited by hand or with -AddLink): read-only here
+//   - Firestore home_links (added with "+ Add Link"): editable here
+async function loadLinks() {
+  const snap = await window._db.collection(LINKS_COL).get();
+  S.homeLinks = snap.docs.map(d => ({id: d.id, ...d.data()}));
+  localStorage.setItem('linksCache', JSON.stringify(S.homeLinks));
+}
+
+function homeIcon(text, fallback) {
+  const t = String(text||'').toLowerCase();
+  const map = [
+    [/dashboard/, '📊'], [/financ|expense|budget|money|opex/, '💰'], [/attendance/, '🗓️'], [/task|todo/, '✅'],
+    [/dome|geodesic/, '🔺'], [/hajj|umrah|mecca|makkah/, '🕋'], [/atlas|histor|map/, '🗺️'],
+    [/vendor|supplier/, '🏪'], [/solar|grid|energy|electric|power/, '☀️'], [/automation|iot|sensor/, '⚙️'],
+    [/family|tree|geno/, '🌳'], [/gallery|photo|video/, '🖼️'], [/recipe|halal|food/, '🍲'],
+    [/book|library/, '📚'], [/diabet|health|medic/, '🩺'],
+    [/planter|garden|plant|soil|farm/, '🌱']   // last: "capulongfarms" is in many names
+  ];
+  for (const [re, ic] of map) if (re.test(t)) return ic;
+  return fallback;
+}
+
+function safeUrl(u) {
+  u = String(u||'').trim();
+  if (!u) return '';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
+  return /^https?:\/\//i.test(u) ? u : '';   // never javascript: or data:
+}
+
+function fmtSize(kb) { return kb >= 1024 ? (kb/1024).toFixed(1) + ' MB' : (kb||0) + ' KB'; }
+
+function renderHome() {
+  const q = (document.getElementById('home-search')?.value || '').toLowerCase();
+  const hit = (...xs) => !q || xs.some(x => String(x||'').toLowerCase().includes(q));
+  const M = window.COLLECTIONS;
+  const arrow = '↗';
+
+  // ---- files ----
+  const filesEl = document.getElementById('home-files');
+  const note = document.getElementById('home-files-note');
+  if (!M || !Array.isArray(M.files)) {
+    document.getElementById('home-files-count').textContent = '';
+    note.textContent = '';
+    filesEl.innerHTML = `<div class="home-empty">No collections list was found next to this page.<br>
+      On the PC: put the HTML files in the <code>collections</code> sub-folder, then run
+      <code>collections\\Update-Collections.ps1</code> (it writes <code>collections/collections.js</code>).<br>
+      On repository.capulongfarms.org the list arrives with <code>Publish-Repository.bat</code>.</div>`;
+  } else {
+    // "pin" in collections.js: these files always come first, in that order (dashboard.html by default)
+    const pin = (Array.isArray(M.pin) ? M.pin : []).map(x => String(x).toLowerCase());
+    const rank = f => { const i = pin.indexOf(String(f.file).toLowerCase()); return i < 0 ? 1e6 : i; };
+    const files = M.files.filter(f => hit(f.title, f.titleOverride, f.file, f.description))
+      .sort((a,b) => rank(a) - rank(b) || String(a.titleOverride||a.title||a.file).localeCompare(String(b.titleOverride||b.title||b.file)));
+    document.getElementById('home-files-count').textContent = files.length + ' / ' + M.files.length;
+    note.textContent = M.generated ? 'List updated ' + fmtDate(M.generated) : '';
+    filesEl.innerHTML = files.length ? '<div class="home-grid">' + files.map(f => {
+      const title = f.titleOverride || f.title || f.file;
+      const href = COLLECTIONS_DIR + encodeURIComponent(f.file);
+      const pinned = rank(f) < 1e6;
+      return `<div class="home-card${pinned ? ' pinned' : ''}">
+        <div class="hc-top"><div class="hc-icon">${esc(f.icon || homeIcon(title + ' ' + f.file, '📄'))}</div>
+          <div><div class="hc-title">${pinned ? '📌 ' : ''}${esc(title)}</div>
+          <div class="hc-meta">${esc(f.file)} · ${fmtSize(f.sizeKB)}${f.modified ? ' · ' + esc(String(f.modified).slice(0,10)) : ''}</div></div></div>
+        ${f.description ? `<div class="hc-desc">${esc(f.description)}</div>` : '<div class="hc-desc"></div>'}
+        <div class="hc-actions"><a class="btn btn-primary btn-sm" href="${href}" target="_blank" rel="noopener">Open ${arrow}</a></div>
+      </div>`;
+    }).join('') + '</div>' : '<div class="home-empty">No collection matches the search.</div>';
+  }
+
+  // ---- links ----
+  const manifestLinks = (M && Array.isArray(M.links) ? M.links : []).map(l => ({...l, _fixed: true}));
+  const allLinks = [...manifestLinks, ...S.homeLinks]
+    .filter(l => hit(l.name, l.url, l.description))
+    .sort((a,b) => String(a.name||'').localeCompare(String(b.name||'')));
+  document.getElementById('home-links-count').textContent = allLinks.length;
+  document.getElementById('home-links').innerHTML = allLinks.length ? '<div class="home-grid">' + allLinks.map(l => {
+    const url = safeUrl(l.url);
+    let host = ''; try { host = new URL(url).host; } catch(e) { host = l.url || ''; }
+    const actions = l._fixed
+      ? `<span style="font-size:.64rem;color:var(--text3);margin-left:auto;" title="From collections.js (edit there or with Update-Collections.ps1)">collections.js</span>`
+      : `<button class="btn btn-ghost btn-sm" onclick="openLinkModal('${esc(l.id)}')">✏️</button>
+         <button class="btn btn-ghost btn-sm" onclick="deleteLink('${esc(l.id)}')">🗑</button>`;
+    return `<div class="home-card link">
+      <div class="hc-top"><div class="hc-icon">${esc(l.icon || homeIcon(l.name, '🔗'))}</div>
+        <div><div class="hc-title">${esc(l.name)}</div><div class="hc-meta">${esc(host)}</div></div></div>
+      <div class="hc-desc">${esc(l.description||'')}</div>
+      <div class="hc-actions">${url ? `<a class="btn btn-success btn-sm" href="${esc(url)}" target="_blank" rel="noopener">Open ${arrow}</a>` : '<span style="font-size:.72rem;color:var(--danger);">Invalid URL</span>'}${actions}</div>
+    </div>`;
+  }).join('') + '</div>' : `<div class="home-empty">${q ? 'No link matches the search.' : 'No links yet. Click <b>+ Add Link</b> to add a separately hosted portal.'}</div>`;
+}
+
+let _lmEditId = null;
+function openLinkModal(id) {
+  const l = id ? S.homeLinks.find(x => x.id === id) : null;
+  _lmEditId = l ? l.id : null;
+  document.getElementById('lm-title').textContent = l ? 'Edit Link' : 'Add Link';
+  document.getElementById('lf-name').value = l?.name || '';
+  document.getElementById('lf-url').value  = l?.url || '';
+  document.getElementById('lf-desc').value = l?.description || '';
+  document.getElementById('lf-icon').value = l?.icon || '';
+  openModal('link-modal');
+  setTimeout(()=>document.getElementById('lf-name').focus(), 100);
+}
+
+async function saveLink() {
+  const name = document.getElementById('lf-name').value.trim();
+  const url  = safeUrl(document.getElementById('lf-url').value);
+  if (!name) { toast('Name is required', 'warn'); return; }
+  if (!url)  { toast('Enter a valid http(s) URL', 'warn'); return; }
+  const data = {
+    name, url,
+    description: document.getElementById('lf-desc').value.trim(),
+    icon: document.getElementById('lf-icon').value.trim(),
+    lastModified: new Date().toISOString(),
+  };
+  showLoading(true, 'Saving…');
+  try {
+    if (_lmEditId) {
+      await window._db.collection(LINKS_COL).doc(_lmEditId).set(data, {merge: true});
+    } else {
+      data.createdAt = data.lastModified;
+      await window._db.collection(LINKS_COL).add(data);
+    }
+    await loadLinks();
+    closeModal('link-modal');
+    renderHome();
+    toast('Link saved', 'success');
+  } catch(e) { toast('Save error: ' + e.message, 'error'); }
+  showLoading(false);
+}
+
+function deleteLink(id) {
+  const l = S.homeLinks.find(x => x.id === id);
+  if (!l) return;
+  requireAdmin(() => confirmDo('Delete the link "' + l.name + '"?', async () => {
+    showLoading(true, 'Deleting…');
+    try {
+      await window._db.collection(LINKS_COL).doc(id).delete();
+      await loadLinks();
+      renderHome();
+      toast('Link deleted', 'success');
+    } catch(e) { toast('Delete error: ' + e.message, 'error'); }
+    showLoading(false);
+  }));
 }
 
 // ═══════════════════════════════════════════════════
@@ -807,12 +1099,25 @@ function migratePortalFields(data) {
 
 async function loadPortal() {
   const snap = await window._db.collection(PORTAL_COL).get();
-  S.portalRecords = await Promise.all(snap.docs.map(async d => {
-    const data = d.data();
+  const raw = snap.docs.map(d => ({id: d.id, ...d.data()}));   // passwords still encrypted
+  localStorage.setItem('portalCache', JSON.stringify(raw));     // never cache plaintext passwords
+  S.portalRecords = await decryptPortal(raw);
+}
+
+// Local copy for offline/file:// viewing: passwords re-encrypted, never plaintext.
+async function cachePortal() {
+  try {
+    const raw = await Promise.all(S.portalRecords.map(async r => ({...r, password: await encryptField(r.password)})));
+    localStorage.setItem('portalCache', JSON.stringify(raw));
+  } catch(e) { console.warn('cachePortal:', e.message); }
+}
+
+async function decryptPortal(raw) {
+  return Promise.all(raw.map(async r => {
+    const data = {...r};
     data.password = await decryptField(data.password);
-    return {id: d.id, ...migratePortalFields(data)};
+    return migratePortalFields(data);
   }));
-  localStorage.setItem('portalCache', JSON.stringify(S.portalRecords));
 }
 
 let _pmEditId = null;
@@ -855,7 +1160,7 @@ async function savePortalRecord() {
       const ref = await window._db.collection(PORTAL_COL).add(encData);
       S.portalRecords.push({id: ref.id, ...data});
     }
-    localStorage.setItem('portalCache', JSON.stringify(S.portalRecords));
+    cachePortal();
     closeModal('portal-modal');
     renderPortalTable(); renderOverview();
     toast(_pmEditId ? 'Updated' : 'Added', 'success');
@@ -869,7 +1174,7 @@ async function deletePortalRecord(id) {
     try {
       await window._db.collection(PORTAL_COL).doc(id).delete();
       S.portalRecords = S.portalRecords.filter(r => r.id !== id);
-      localStorage.setItem('portalCache', JSON.stringify(S.portalRecords));
+      cachePortal();
       renderPortalTable(); renderOverview();
       toast('Deleted', 'success');
     } catch(e) { toast('Error: ' + e.message, 'error'); }
@@ -1118,7 +1423,7 @@ function renderOverview() {
     <div class="stat-card accent"><div class="s-label">Portal Records</div><div class="s-value">${S.portalRecords.length}</div><div class="s-sub">Portals &amp; emails</div></div>
     <div class="stat-card success"><div class="s-label">Repositories</div><div class="s-value">${S.repoRecords.length}</div><div class="s-sub">Repo entries</div></div>
     <div class="stat-card warn"><div class="s-label">Total Records</div><div class="s-value">${S.portalRecords.length + S.repoRecords.length}</div><div class="s-sub">All databases</div></div>
-    <div class="stat-card purple"><div class="s-label">Firebase</div><div class="s-value" style="font-size:.9rem;">🟢 Live</div><div class="s-sub">repository-15ce3</div></div>`;
+    <div class="stat-card purple"><div class="s-label">Data store</div><div class="s-value" style="font-size:.9rem;">🟢 Home VM</div><div class="s-sub">repository.capulongfarms.org</div></div>`;
 
   document.getElementById('ov-db-cards').innerHTML = `
     <div class="db-card"><div class="dbc-icon">🌐</div><div><div class="dbc-name">Portal &amp; Email Database</div><div class="dbc-count">Portals, logins, credentials</div></div><div class="dbc-badge">${S.portalRecords.length}</div></div>
@@ -1137,24 +1442,30 @@ function renderOverview() {
 async function backupPortal() {
   showLoading(true, 'Backing up…');
   try {
-    await window._db.collection(BACKUP_COL).doc('portal_backup').set({data: S.portalRecords, backedAt: new Date().toISOString()});
-    toast('Portal DB backed up to Firebase', 'success');
+    // Passwords re-encrypted: a backup must never hold them in plain text
+    // (the old Firestore backup did, which is how 242 passwords ended up readable).
+    const data = await Promise.all(S.portalRecords.map(async r => ({...r, password: await encryptField(r.password)})));
+    if (data.some(r => r.password && !String(r.password).startsWith('enc:'))) throw new Error('not signed in: cannot encrypt the backup');
+    await window._db.collection(BACKUP_COL).doc('portal_backup').set({data, backedAt: new Date().toISOString()});
+    toast('Portal DB backed up on the server', 'success');
   } catch(e) { toast('Backup error: '+e.message, 'error'); }
   showLoading(false);
 }
 
 async function restorePortal() {
-  confirmDo('Restore Portal DB from Firebase backup? Current data will be replaced.', async () => {
+  confirmDo('Restore Portal DB from the server backup? Current data will be replaced.', async () => {
     showLoading(true, 'Restoring…');
     try {
       const snap = await window._db.collection(BACKUP_COL).doc('portal_backup').get();
       if (!snap.exists) { toast('No backup found', 'warn'); showLoading(false); return; }
       const records = snap.data().data || [];
       const batch = window._db.batch();
-      records.forEach(r => {
+      for (const r of records) {
         const {id, ...data} = r;
+        // an old-style backup may hold plaintext: encrypt it on the way back in
+        if (data.password && !String(data.password).startsWith('enc:')) data.password = await encryptField(data.password);
         batch.set(window._db.collection(PORTAL_COL).doc(id || genId()), data);
-      });
+      }
       await batch.commit();
       await loadPortal();
       renderPortalTable(); renderOverview();
@@ -1185,6 +1496,7 @@ async function handlePortalImport(inp) {
     try {
       const rows = XLSX.utils.sheet_to_json(XLSX.read(e.target.result, {type:'array'}).Sheets[XLSX.read(e.target.result, {type:'array'}).SheetNames[0]]);
       let count = 0;
+      const batch = window._db.batch(), added = [];   // one request: all rows or none
       for (const row of rows) {
         const activeVal = row['Active'] !== undefined ? row['Active'] : row['active'];
         const data = {
@@ -1199,10 +1511,13 @@ async function handlePortalImport(inp) {
         };
         if (!data.name) continue;
         const encData = {...data, password: await encryptField(data.password)};
-        const ref = await window._db.collection(PORTAL_COL).add(encData);
-        S.portalRecords.push({id: ref.id, ...data}); count++;
+        const ref = window._db.collection(PORTAL_COL).doc(genId());
+        batch.set(ref, encData);
+        added.push({id: ref.id, ...data}); count++;
       }
-      localStorage.setItem('portalCache', JSON.stringify(S.portalRecords));
+      await batch.commit();
+      S.portalRecords.push(...added);
+      cachePortal();
       renderPortalTable(); renderOverview();
       toast('Imported ' + count + ' records', 'success');
     } catch(err) { toast('Import error: '+err.message, 'error'); }
@@ -1263,6 +1578,7 @@ async function handleRepoImport(inp) {
       const wb = XLSX.read(e.target.result, {type:'array'});
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
       let count = 0;
+      const batch = window._db.batch(), added = [];   // one request: all rows or none
       for (const row of rows) {
         const repoActiveVal = row['Active'] !== undefined ? row['Active'] : row['active'];
         const data = {
@@ -1271,9 +1587,12 @@ async function handleRepoImport(inp) {
         };
         REPO_FIELDS.forEach(f => data[f.k] = String(row[f.l]||row[f.k]||''));
         if (!data.repositoryTitle) continue;
-        const ref = await window._db.collection(REPO_COL).add(data);
-        S.repoRecords.push({id: ref.id, ...data}); count++;
+        const ref = window._db.collection(REPO_COL).doc(genId());
+        batch.set(ref, data);
+        added.push({id: ref.id, ...data}); count++;
       }
+      await batch.commit();
+      S.repoRecords.push(...added);
       localStorage.setItem('repoCache', JSON.stringify(S.repoRecords));
       renderRepoList(); renderOverview();
       toast('Imported ' + count + ' records', 'success');
@@ -1284,7 +1603,7 @@ async function handleRepoImport(inp) {
 }
 
 async function clearPortal() {
-  confirmDo('CLEAR ALL portal records from Firebase? This permanently deletes every entry and cannot be undone.', async () => {
+  confirmDo('CLEAR ALL portal records from the server? This permanently deletes every entry and cannot be undone.', async () => {
     showLoading(true, 'Clearing Portal DB…');
     try {
       const snap = await window._db.collection(PORTAL_COL).get();
@@ -1306,7 +1625,7 @@ async function clearPortal() {
 }
 
 async function clearRepo() {
-  confirmDo('CLEAR ALL repository records from Firebase? This permanently deletes every entry and cannot be undone.', async () => {
+  confirmDo('CLEAR ALL repository records from the server? This permanently deletes every entry and cannot be undone.', async () => {
     showLoading(true, 'Clearing Repository DB…');
     try {
       const snap = await window._db.collection(REPO_COL).get();
@@ -1329,7 +1648,7 @@ async function clearRepo() {
 }
 
 async function clearBackups() {
-  confirmDo('Delete ALL backup snapshots from Firebase (portal, repo, settings)? This cannot be undone.', async () => {
+  confirmDo('Delete ALL backup snapshots on the server (portal, repo, settings)? This cannot be undone.', async () => {
     showLoading(true, 'Clearing backups…');
     try {
       const docs = ['portal_backup', 'repo_backup', 'settings_backup'];
@@ -1476,7 +1795,9 @@ function pinProtect(cb) {
 async function verifyAdmin() {
   const pw = document.getElementById('admin-pw').value;
   const h  = await sha256(pw);
-  const stored = await getHash();
+  let stored;
+  try { stored = await getHash(); }
+  catch(e) { document.getElementById('admin-msg').textContent = e.message; return; }
   if (h === stored) {
     S.adminSession = true;
     closeModal('admin-modal');
@@ -1517,7 +1838,7 @@ function toast(msg, type) {
 function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function trunc(s, n) { return String(s||'').length > n ? s.slice(0,n)+'…' : String(s||''); }
 function ds() { return new Date().toISOString().slice(0,10); }
-function genId() { return Math.random().toString(36).slice(2); }
+function genId() { const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; return Array.from(crypto.getRandomValues(new Uint8Array(20)), x => a[x % 62]).join(''); }
 function fmtDate(iso) {
   try {
     return new Date(iso).toLocaleString(undefined, {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});

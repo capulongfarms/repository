@@ -7,3 +7,10 @@ Repository.code-workspace
 
 # Claude Code local settings
 .claude/
+
+# Private: HTML collections, runbooks and the self-hosting scripts are served only
+# from repository.capulongfarms.org (behind Cloudflare Access), never from GitHub.
+collections/
+Files/
+publish-repository.sh
+Publish-Repository.bat

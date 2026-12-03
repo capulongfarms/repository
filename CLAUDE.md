@@ -4,21 +4,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-A single-file web app (`index.html`, ~1537 lines) for managing portal credentials and software repository metadata. All logic, styles, and markup live in one file with no build step. Firebase Firestore is the primary datastore; localStorage is the offline fallback. Deployed on GitHub Pages at `https://capulongfarms.github.io/repository/`.
+A single-file web app (`index.html`, ~1537 lines) for managing portal credentials and software repository metadata. All logic, styles, and markup live in one file with no build step. Data lives in the farm's own repository service on the home VM (`server/server.js`, `/api` on the same site, behind Cloudflare Access) — **Firebase/Firestore was removed on 2026-12-03 and its database emptied; do not reintroduce it.** localStorage holds a read-only fallback copy (passwords always encrypted). Served at `https://repository.capulongfarms.org` (the old GitHub Pages copy is retired).
 
 ## Running the App
 
-Open `index.html` directly in a browser — `file://` protocol works. No server required. Firebase sync starts automatically on load.
+Use https://repository.capulongfarms.org. Opened from `file://` there is no `/api`, so the page shows only the last local copy (read-only). For local development run the real service unauthenticated on loopback and let it serve the page too:
+
+```powershell
+$env:ALLOW_UNAUTHENTICATED='1'; $env:PORT='8766'; $env:DATA_DIR='<temp dir>'; $env:DEV_STATIC_DIR='c:\Claude\Projects\Repository'; node server\server.js   # then http://127.0.0.1:8766/
+```
 
 ## Architecture
 
 **Single global state object `S`** holds all runtime state: current tab, loaded records, auth session, crypto key, filter/sort state, etc.
 
-**Four Firestore collections:**
+**Five collections** (one JSON file each in `/srv/data/capulongfarms-repository/<col>.json`, daily snapshots in `snapshots/`):
 - `portal_records` — credential entries (name, url, username, password, otp, remarks, active). The `password` field is AES-GCM encrypted before every write. The `active` boolean (default `true`) controls visibility in the table. Legacy records with old field names (portalDescription, portalAddress, loginAccount) are auto-migrated on load via `migratePortalFields()`, which also back-fills `active: true` on records that predate the field.
 - `repo_records` — repository metadata (22 fields: local paths, VS Code workspace, GitHub, Firebase project ID, Cloudflare, Railway, PayMongo, status, primary URL, tech stack, deployment platform, auth method, data storage, remarks) plus an `active` boolean (default `true`). Each record also carries `createdAt` and `lastModified` timestamps (auto-set; not in `REPO_FIELDS`, excluded from export/import).
 - `backups` — snapshot documents for disaster recovery
 - `app_settings` — admin password hash (`passHash`) and app config
+- `home_links` — hosted-portal links added from the Home tab (`+ Add Link`): name, url, description, icon, createdAt, lastModified. Add/Edit need no auth; Delete uses `requireAdmin`. Not part of Backup/Restore/Export.
 
 **Auth layer:** SHA-256 password hashing (via SubtleCrypto), 5-attempt lockout, session stored in memory only (`S.adminSession`).
 
@@ -26,21 +31,28 @@ Open `index.html` directly in a browser — `file://` protocol works. No server 
 - Key derived from admin password via PBKDF2 (100,000 iterations, salt `repo-portal-v1`) on login — stored in `S.cryptoKey`, never persisted.
 - Encrypted values stored as `enc:<ivBase64>:<ciphertextBase64>`.
 - `encryptField(val)` / `decryptField(val)` handle encryption/decryption transparently.
-- `loadPortal()` decrypts all passwords after fetching from Firestore — in-memory records are always plaintext.
+- `loadPortal()` decrypts all passwords after fetching from the server — in-memory records are always plaintext.
 - On sign-out, `S.cryptoKey` is cleared.
 
 **PIN protection:** `pinProtect(cb)` always re-prompts for the admin password regardless of session state. Used for Backup, Restore, Export, Import, Clear All, and Clear Backups. Add and Edit (Portal and Repo) require no auth — no PIN on button press or save. Delete buttons use `requireAdmin(cb)`, which prompts only when `S.adminSession` is false. `savePortalRecord`, `saveRepoEdit`, and `newRepoRecord` carry no session guards.
 
 **Encryption migration:** `migrateEncryption()` re-encrypts all portal passwords when the admin password changes. Decrypts with the old key, re-encrypts with the new key, updates the password hash, and refreshes `S.cryptoKey` — all in one operation. Handles collections of any size via 500-doc batch chunks.
 
-**UI structure:** Tab-based navigation — Overview (dashboard stats), Portal DB, Repository DB, Settings. Repository DB uses a split-panel layout (list on left, detail/edit on right). Modals handle add/edit for Portal DB. Settings tab order: Change Admin Password → Migrate Encryption Key → Portal Database → Repository Database → App Settings → App Information.
+**UI structure:** Tab-based navigation — Home (default), Overview (dashboard stats), Portal DB, Repository DB, Settings. Repository DB uses a split-panel layout (list on left, detail/edit on right). Modals handle add/edit for Portal DB. Settings tab order: Change Admin Password → Migrate Encryption Key → Portal Database → Repository Database → App Settings → App Information.
 
 **Active/inactive records:** Both databases support an `active` boolean field. Inactive records show as strikethrough (`opacity:.45; text-decoration:line-through` via `.inactive-row` CSS). Each toolbar has a "Show inactive" checkbox (`portal-show-inactive` / `repo-show-inactive`) — unchecked by default, so only active records are displayed. The portal modal has an "Active record" checkbox (`pf-active`). The repo detail panel shows a Status row (read-only badge in view mode, checkbox in edit mode). Export includes an `Active` column (`Yes`/`No`); import reads it back. `migratePortalFields()` and the repo localStorage fallback both back-fill `active: true` so old records are never accidentally hidden.
 
-**Offline handling:** Firebase offline persistence is enabled. Falls back to localStorage cache when Firestore is unreachable. A status indicator shows connectivity state.
+**Home tab:** cards for the single-file HTML pages in `collections/` plus hosted-portal links. The page list comes from `collections/collections.js` (`window.COLLECTIONS = {files, links, pin, exclude}`), loaded with a plain `<script src>` so it works on `file://`. It is generated by `collections/Update-Collections.ps1`, which keeps hand-edited `description`/`icon`/`titleOverride`, `links`, `pin` (always first; default `dashboard.html`) and `exclude` (default `Collections.html`, the automation portal source). Links shown = manifest `links` (read-only, tagged "collections.js") + server `home_links` (editable). `safeUrl()` only allows http(s). If the manifest is missing (e.g. GitHub Pages) Home shows how to build it.
+
+**Data layer:** `window._db` (top of index.html) is a small adapter that mimics the Firestore compat calls the code uses — `collection().get()/add()`, `doc().get()/set(data,{merge})/update()/delete()`, `batch().set/update/delete/commit()` — over `fetch('/api/...')` same-origin (the Access cookie rides along). The server (`server/server.js`, Node 18, no npm, port 8083, same design as the automation service) verifies the Cloudflare Access JWT on every request, refuses unknown collections, and applies a batch all-or-nothing. Excel imports are one batch. Deploy: `server/deploy/sync-repository-server.sh` (`--install` first time); its env file is `/etc/capulongfarms-repository.env` and `CF_ACCESS_AUD` is filled by `publish-repository.sh --go-live` from the Access redirect's `kid`.
+
+**Passwords are never stored in plain text** — not on the server, not in `backups/portal_backup` (`backupPortal` re-encrypts; `restorePortal` encrypts any old plaintext), not in localStorage (`cachePortal()`). The old Firestore backup held 242 plaintext passwords; it was deleted 2026-12-03.
+
+**`getHash()`** falls back to the default password only when the server answers that no hash exists — never because it was unreachable.
+
+**Offline handling:** if `/api` cannot be reached, the page loads the localStorage copy (portal passwords decrypted in memory only) and says so in a toast. A status dot shows connectivity state.
 
 **Dependencies (all CDN, no npm):**
-- Firebase SDK v10.12.2 (compat)
 - XLSX.js v0.18.5 (Excel import/export)
 - Google Fonts (IBM Plex Sans/Mono)
 
@@ -49,24 +61,23 @@ Open `index.html` directly in a browser — `file://` protocol works. No server 
 - UI interactions use direct `onclick` handlers and imperative DOM manipulation — no virtual DOM or reactive framework.
 - Toast notifications for feedback; all async operations are `async/await`.
 - Excel import maps column headers to field names; export serializes the active collection to `.xlsx`.
-- Backup/restore snapshots the entire collection as a single Firestore document (`portal_backup`, `repo_backup`, `settings_backup` docs in the `backups` collection).
+- Backup/restore snapshots the entire collection as a single server document (`portal_backup`, `repo_backup`, `settings_backup` docs in the `backups` collection).
 - `clearBackups()` deletes all three snapshot docs; PIN-protected.
-- Batch deletes/updates are chunked at 500 docs to stay within Firestore limits.
+- Batch deletes/updates are chunked at 500 docs (a Firestore-era limit; the server accepts up to 5000 ops per batch).
 - `lastModified` is stamped on every repo record save (`saveRepoEdit`) and create (`newRepoRecord`); displayed read-only at the bottom of the detail panel via `fmtDate()`. Not part of `REPO_FIELDS` so it is never exported or imported.
 - There are no seed functions — `seedPortal()` and `seedRepo()` have been fully deleted.
 
-## Firebase Config
+## Firebase (retired)
 
-Firebase project credentials are embedded directly in `index.html` (search for `firebaseConfig`). To switch Firebase projects, update that config object and ensure Firestore rules allow reads/writes.
-
-**Firestore rules** are permanently open (`allow read, write: if true`) — security relies on the admin password gate and client-side encryption rather than Firestore-level auth.
+The old Firestore project `repository-15ce3` was emptied on 2026-12-03 (last state: `Files/firestore_backup_2026-12-03.json`). On the same day it was locked with deny-all rules (`allow read, write: if false`), so nothing can read or write it; the project itself still exists.
 
 ## Deployment
 
-- GitHub repository: `capulongfarms/repository`
-- GitHub Pages URL: `https://capulongfarms.github.io/repository/`
-- Push to `main` branch to deploy — GitHub Pages rebuilds automatically (~1–2 min).
-- Local git remote: `https://github.com/capulongfarms/repository.git`
+**Primary (private): `https://repository.capulongfarms.org`** — self-hosted on web-server 192.168.0.123 (Caddy `@repository` block, files in `/srv/www/repository.capulongfarms.org`, Cloudflare tunnel "web apps", Cloudflare Access app "Repository" allowing the owner's email only; data service `capulongfarms-repository` on 127.0.0.1:8083 behind Caddy `/api/*`). Publish with `Publish-Repository.bat` (rebuilds collections.js, then runs `publish-repository.sh` in Git Bash; Twingate + `~/.ssh/id_nas`). It sends only index.html, robots.txt, collections.js and the files listed in it; Caddy 404s everything else. `publish-repository.sh --go-live` adds the tunnel line once, and refuses unless the Access gate already answers 302. Full procedure: `collections/Collections-Update-Runbook.pptx`.
+
+`collections/`, `Files/` and the publish scripts are in `.gitignore` — never commit them (the GitHub repo is public).
+
+**GitHub (public, code only):** `capulongfarms/repository`, remote `https://github.com/capulongfarms/repository.git`. Kept by the owner as a code fallback in case the VM fails. GitHub Pages was turned off on 2026-12-03 (`capulongfarms.github.io/repository` no longer serves the app); pushing to `main` deploys nothing.
 
 ## Password Change Sequence
 
@@ -78,6 +89,6 @@ When changing the admin password, use one of these two approaches:
 
 **Manual approach (if migration tool unavailable):**
 1. Export — save local Excel backup
-2. Clear All — wipe Firebase
+2. Clear All — wipe the server copy
 3. Change Admin Password — update the hash
 4. Re-import — data comes back encrypted with the new key
