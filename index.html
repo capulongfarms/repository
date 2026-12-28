@@ -719,7 +719,9 @@ main{flex:1;overflow:hidden;}
 
 <!-- Home tab: list of local HTML collections, built by collections/Update-Collections.ps1.
      Kept out of GitHub (.gitignore); missing there, so Home simply shows how to build it. -->
-<script src="collections/collections.js" onerror="window.COLLECTIONS=null"></script>
+<!-- The Home list, loaded under a new address each visit: Cloudflare sends .js files with
+     "max-age=14400", so a plain src kept showing a list up to 4 hours old after a publish. -->
+<script>document.write('<script src="collections/collections.js' + (/^https?:$/.test(location.protocol) ? '?t=' + Date.now() : '') + '" onerror="window.COLLECTIONS=null"><\/script>');</script>
 <script>
 // ═══════════════════════════════════════════════════
 //  STATE
