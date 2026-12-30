@@ -280,6 +280,11 @@ main{flex:1;overflow:hidden;}
 .home-section-head .hs-count{font-size:.72rem;color:var(--text2);font-family:var(--mono);}
 .home-section-head .hs-note{font-size:.7rem;color:var(--text2);margin-left:auto;}
 .home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;}
+.home-group{margin-bottom:14px;}
+.home-group:last-child{margin-bottom:0;}
+.home-group .hg-head{display:flex;align-items:center;gap:7px;margin:2px 0 8px;font-size:.74rem;font-weight:600;color:var(--text2);letter-spacing:.02em;}
+.home-group .hg-head::after{content:"";flex:1;height:1px;background:var(--border);}
+.home-group .hg-count{font-size:.66rem;font-weight:400;color:var(--text3);font-family:var(--mono);}
 .home-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
   padding:14px 15px 12px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;
   transition:transform .15s,border-color .15s,box-shadow .15s;}
@@ -640,6 +645,11 @@ main{flex:1;overflow:hidden;}
           <label>Icon (emoji, optional)</label>
           <input type="text" id="lf-icon" maxlength="4" placeholder="🔗"/>
         </div>
+        <div class="form-group">
+          <label>Group (subject heading)</label>
+          <input type="text" id="lf-group" list="lf-group-list" placeholder="e.g. Farm, Family…"/>
+          <datalist id="lf-group-list"></datalist>
+        </div>
       </div>
     </div>
     <div class="modal-footer">
@@ -998,6 +1008,24 @@ function safeUrl(u) {
 
 function fmtSize(kb) { return kb >= 1024 ? (kb/1024).toFixed(1) + ' MB' : (kb||0) + ' KB'; }
 
+// Home groups: cards are shown under these subject headings, in this order. A card's group is
+// its "group" field (hosted portals: set in the Edit Portal window; collections: "group" in
+// collections.js, kept by Update-Collections.ps1). Unknown names come after these; no group = "Other".
+const HOME_GROUPS = [['Farm','🌾'], ['Design & 3D','📐'], ['Work','💼'], ['Home & Finance','🏠'],
+  ['Family','👨‍👩‍👧'], ['Faith & Learning','🕌'], ['Health','🩺'], ['Travel','✈️']];
+function homeGroupOrder(g) { const i = HOME_GROUPS.findIndex(x => x[0] === g); return i < 0 ? (g === 'Other' ? 2e6 : 1e6) : i; }
+function homeGrouped(items, card, sortKey) {
+  const groups = new Map();
+  for (const it of items) { const g = String(it.group || '').trim() || 'Other'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); }
+  return [...groups.entries()]
+    .sort((a,b) => homeGroupOrder(a[0]) - homeGroupOrder(b[0]) || a[0].localeCompare(b[0]))
+    .map(([g, list]) => {
+      const icon = (HOME_GROUPS.find(x => x[0] === g) || [, g === 'Other' ? '📁' : '🏷️'])[1];
+      return `<div class="home-group"><div class="hg-head">${icon} ${esc(g)} <span class="hg-count">${list.length}</span></div>
+        <div class="home-grid">${list.sort(sortKey).map(card).join('')}</div></div>`;
+    }).join('');
+}
+
 function renderHome() {
   const q = (document.getElementById('home-search')?.value || '').toLowerCase();
   const hit = (...xs) => !q || xs.some(x => String(x||'').toLowerCase().includes(q));
@@ -1018,11 +1046,11 @@ function renderHome() {
     // "pin" in collections.js: these files always come first, in that order (dashboard.html by default)
     const pin = (Array.isArray(M.pin) ? M.pin : []).map(x => String(x).toLowerCase());
     const rank = f => { const i = pin.indexOf(String(f.file).toLowerCase()); return i < 0 ? 1e6 : i; };
-    const files = M.files.filter(f => hit(f.title, f.titleOverride, f.file, f.description))
+    const files = M.files.filter(f => hit(f.title, f.titleOverride, f.file, f.description, f.group))
       .sort((a,b) => rank(a) - rank(b) || String(a.titleOverride||a.title||a.file).localeCompare(String(b.titleOverride||b.title||b.file)));
     document.getElementById('home-files-count').textContent = files.length + ' / ' + M.files.length;
     note.textContent = M.generated ? 'List updated ' + fmtDate(M.generated) : '';
-    filesEl.innerHTML = files.length ? '<div class="home-grid">' + files.map(f => {
+    filesEl.innerHTML = files.length ? homeGrouped(files, f => {
       const title = f.titleOverride || f.title || f.file;
       const href = COLLECTIONS_DIR + encodeURIComponent(f.file);
       const pinned = rank(f) < 1e6;
@@ -1032,16 +1060,16 @@ function renderHome() {
           <div class="hc-meta">${esc(f.file)} · ${fmtSize(f.sizeKB)}${f.modified ? ' · ' + esc(String(f.modified).slice(0,10)) : ''}</div></div></div>
         ${f.description ? `<div class="hc-desc">${esc(f.description)}</div>` : '<div class="hc-desc"></div>'}
       </div>`;
-    }).join('') + '</div>' : '<div class="home-empty">No collection matches the search.</div>';
+    }, (a,b) => rank(a) - rank(b) || String(a.titleOverride||a.title||a.file).localeCompare(String(b.titleOverride||b.title||b.file))) : '<div class="home-empty">No collection matches the search.</div>';
   }
 
   // ---- links ----
   const manifestLinks = (M && Array.isArray(M.links) ? M.links : []).map(l => ({...l, _fixed: true}));
   const allLinks = [...manifestLinks, ...S.homeLinks]
-    .filter(l => hit(l.name, l.url, l.description))
+    .filter(l => hit(l.name, l.url, l.description, l.group))
     .sort((a,b) => String(a.name||'').localeCompare(String(b.name||'')));
   document.getElementById('home-links-count').textContent = allLinks.length;
-  document.getElementById('home-links').innerHTML = allLinks.length ? '<div class="home-grid">' + allLinks.map(l => {
+  document.getElementById('home-links').innerHTML = allLinks.length ? homeGrouped(allLinks, l => {
     const url = safeUrl(l.url);
     let host = ''; try { host = new URL(url).host; } catch(e) { host = l.url || ''; }
     const actions = l._fixed
@@ -1054,7 +1082,7 @@ function renderHome() {
       <div class="hc-desc">${esc(l.description||'')}</div>
       <div class="hc-actions">${url ? '' : '<span style="font-size:.72rem;color:var(--danger);">Invalid URL</span>'}${actions}</div>
     </div>`;
-  }).join('') + '</div>' : `<div class="home-empty">${q ? 'No portal matches the search.' : 'No portals yet. Click <b>+ Add Portal</b> to add a separately hosted portal.'}</div>`;
+  }, (a,b) => String(a.name||'').localeCompare(String(b.name||''))) : `<div class="home-empty">${q ? 'No portal matches the search.' : 'No portals yet. Click <b>+ Add Portal</b> to add a separately hosted portal.'}</div>`;
 }
 
 let _lmEditId = null;
@@ -1066,6 +1094,8 @@ function openLinkModal(id) {
   document.getElementById('lf-url').value  = l?.url || '';
   document.getElementById('lf-desc').value = l?.description || '';
   document.getElementById('lf-icon').value = l?.icon || '';
+  document.getElementById('lf-group').value = l?.group || '';
+  document.getElementById('lf-group-list').innerHTML = HOME_GROUPS.map(g => `<option value="${esc(g[0])}">`).join('');
   openModal('link-modal');
   setTimeout(()=>document.getElementById('lf-name').focus(), 100);
 }
@@ -1079,6 +1109,7 @@ async function saveLink() {
     name, url,
     description: document.getElementById('lf-desc').value.trim(),
     icon: document.getElementById('lf-icon').value.trim(),
+    group: document.getElementById('lf-group').value.trim(),
     lastModified: new Date().toISOString(),
   };
   showLoading(true, 'Saving…');
