@@ -261,12 +261,6 @@ main{flex:1;overflow:hidden;}
 .overview-section{margin-bottom:20px;}
 .overview-section h3{font-size:.82rem;font-weight:700;color:var(--text2);text-transform:uppercase;
   letter-spacing:.06em;margin-bottom:10px;}
-.db-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
-  padding:14px 16px;display:flex;align-items:center;gap:14px;margin-bottom:8px;}
-.db-card .dbc-icon{font-size:1.6rem;}
-.db-card .dbc-name{font-weight:600;font-size:.88rem;margin-bottom:2px;}
-.db-card .dbc-count{font-size:.76rem;color:var(--text2);}
-.db-card .dbc-badge{margin-left:auto;font-size:1.1rem;font-weight:700;font-family:var(--mono);color:var(--accent);}
 
 /* HOME */
 .home-section{margin-bottom:26px;}
@@ -392,7 +386,6 @@ main{flex:1;overflow:hidden;}
     <span class="app-title">📁 Repository Portal</span>
     <nav class="nav-tabs">
       <button class="nav-btn active" onclick="showTab('home',this)">🏠 Home</button>
-      <button class="nav-btn" onclick="showTab('overview',this)">📊 Overview</button>
       <button class="nav-btn" onclick="showTab('portal',this)">🌐 Portals</button>
       <button class="nav-btn" onclick="showTab('repository',this)">📦 Repositories</button>
       <button class="nav-btn" onclick="showTab('settings',this)">⚙️ Settings</button>
@@ -413,6 +406,8 @@ main{flex:1;overflow:hidden;}
           <button class="btn btn-primary" onclick="openLinkModal()">+ Add Portal</button>
         </div>
       </div>
+      <!-- Dashboard (was the Overview tab until 2026-12-30): one row of cards -->
+      <div class="cards-row" id="ov-stats"></div>
       <div class="home-section links">
         <div class="home-section-head"><h3>🔗 Hosted Portals</h3><span class="hs-count" id="home-links-count"></span></div>
         <div id="home-links"></div>
@@ -421,14 +416,6 @@ main{flex:1;overflow:hidden;}
         <div class="home-section-head"><h3>📄 HTML Collections</h3><span class="hs-count" id="home-files-count"></span><span class="hs-note" id="home-files-note"></span></div>
         <div id="home-files"></div>
       </div>
-    </div>
-
-    <!-- OVERVIEW -->
-    <div class="dashboard" id="tab-overview">
-      <div class="page-header"><span class="page-title">Overview Dashboard</span></div>
-      <div class="cards-row" id="ov-stats"></div>
-      <div class="overview-section"><h3>Databases</h3><div id="ov-db-cards"></div></div>
-      <div class="overview-section"><h3>Quick Statistics</h3><div class="cards-row" id="ov-quick"></div></div>
     </div>
 
     <!-- PORTAL DB -->
@@ -923,8 +910,7 @@ function showTab(name, btn) {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
-  if (name === 'overview') renderOverview();
-  if (name === 'home') renderHome();
+  if (name === 'home') { renderHome(); renderOverview(); }
 }
 
 // ═══════════════════════════════════════════════════
@@ -1010,17 +996,18 @@ function fmtSize(kb) { return kb >= 1024 ? (kb/1024).toFixed(1) + ' MB' : (kb||0
 
 // Home groups: cards are shown under these subject headings, in this order. A card's group is
 // its "group" field (hosted portals: set in the Edit Portal window; collections: "group" in
-// collections.js, kept by Update-Collections.ps1). Unknown names come after these; no group = "Other".
-const HOME_GROUPS = [['Farm','🌾'], ['Design & 3D','📐'], ['Work','💼'], ['Home & Finance','🏠'],
-  ['Family','👨‍👩‍👧'], ['Faith & Learning','🕌'], ['Health','🩺'], ['Travel','✈️']];
-function homeGroupOrder(g) { const i = HOME_GROUPS.findIndex(x => x[0] === g); return i < 0 ? (g === 'Other' ? 2e6 : 1e6) : i; }
-function homeGrouped(items, card, sortKey) {
+// collections.js, kept by Update-Collections.ps1). Unknown names come after these.
+// Same groups for hosted portals and HTML collections; only collections also use Work
+// (owner's choice, 2026-12-30). Cards without a group go to 'Faith, Learning & Others'.
+const HOME_GROUPS = [['Farm','🌾'], ['Family','👨‍👩‍👧'], ['Work','💼'], ['Faith, Learning & Others','📚']];
+function homeGroupOrder(g) { const i = HOME_GROUPS.findIndex(x => x[0] === g); return i < 0 ? 1e6 : i; }
+function homeGrouped(items, card, sortKey, fallbackGroup) {
   const groups = new Map();
-  for (const it of items) { const g = String(it.group || '').trim() || 'Other'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); }
+  for (const it of items) { const g = String(it.group || '').trim() || fallbackGroup; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); }
   return [...groups.entries()]
     .sort((a,b) => homeGroupOrder(a[0]) - homeGroupOrder(b[0]) || a[0].localeCompare(b[0]))
     .map(([g, list]) => {
-      const icon = (HOME_GROUPS.find(x => x[0] === g) || [, g === 'Other' ? '📁' : '🏷️'])[1];
+      const icon = (HOME_GROUPS.find(x => x[0] === g) || [, '🏷️'])[1];
       return `<div class="home-group"><div class="hg-head">${icon} ${esc(g)} <span class="hg-count">${list.length}</span></div>
         <div class="home-grid">${list.sort(sortKey).map(card).join('')}</div></div>`;
     }).join('');
@@ -1060,7 +1047,7 @@ function renderHome() {
           <div class="hc-meta">${esc(f.file)} · ${fmtSize(f.sizeKB)}${f.modified ? ' · ' + esc(String(f.modified).slice(0,10)) : ''}</div></div></div>
         ${f.description ? `<div class="hc-desc">${esc(f.description)}</div>` : '<div class="hc-desc"></div>'}
       </div>`;
-    }, (a,b) => rank(a) - rank(b) || String(a.titleOverride||a.title||a.file).localeCompare(String(b.titleOverride||b.title||b.file))) : '<div class="home-empty">No collection matches the search.</div>';
+    }, (a,b) => rank(a) - rank(b) || String(a.titleOverride||a.title||a.file).localeCompare(String(b.titleOverride||b.title||b.file)), 'Faith, Learning & Others') : '<div class="home-empty">No collection matches the search.</div>';
   }
 
   // ---- links ----
@@ -1082,7 +1069,7 @@ function renderHome() {
       <div class="hc-desc">${esc(l.description||'')}</div>
       <div class="hc-actions">${url ? '' : '<span style="font-size:.72rem;color:var(--danger);">Invalid URL</span>'}${actions}</div>
     </div>`;
-  }, (a,b) => String(a.name||'').localeCompare(String(b.name||''))) : `<div class="home-empty">${q ? 'No portal matches the search.' : 'No portals yet. Click <b>+ Add Portal</b> to add a separately hosted portal.'}</div>`;
+  }, (a,b) => String(a.name||'').localeCompare(String(b.name||'')), 'Faith, Learning & Others') : `<div class="home-empty">${q ? 'No portal matches the search.' : 'No portals yet. Click <b>+ Add Portal</b> to add a separately hosted portal.'}</div>`;
 }
 
 let _lmEditId = null;
@@ -1122,7 +1109,7 @@ async function saveLink() {
     }
     await loadLinks();
     closeModal('link-modal');
-    renderHome();
+    renderHome(); renderOverview();
     toast('Portal saved', 'success');
   } catch(e) { toast('Save error: ' + e.message, 'error'); }
   showLoading(false);
@@ -1136,7 +1123,7 @@ function deleteLink(id) {
     try {
       await window._db.collection(LINKS_COL).doc(id).delete();
       await loadLinks();
-      renderHome();
+      renderHome(); renderOverview();
       toast('Portal deleted', 'success');
     } catch(e) { toast('Delete error: ' + e.message, 'error'); }
     showLoading(false);
@@ -1488,23 +1475,16 @@ function renderOverview() {
   const nPages = M && Array.isArray(M.files) ? M.files.length : 0;
   const nManifestLinks = M && Array.isArray(M.links) ? M.links.length : 0;
   const nLinks = nManifestLinks + S.homeLinks.length;
+  const P = S.portalRecords, R = S.repoRecords;
+  const go = (tab, i) => `style="cursor:pointer" onclick="showTab('${tab}',document.querySelectorAll('.nav-btn')[${i}])"`;
+  const to = id => `style="cursor:pointer" onclick="document.getElementById('${id}').scrollIntoView({behavior:'smooth'})"`;
   document.getElementById('ov-stats').innerHTML = `
-    <div class="stat-card accent"><div class="s-label">Portal Records</div><div class="s-value">${S.portalRecords.length}</div><div class="s-sub">Portals &amp; emails</div></div>
-    <div class="stat-card success"><div class="s-label">Repositories</div><div class="s-value">${S.repoRecords.length}</div><div class="s-sub">Repo entries</div></div>
-    <div class="stat-card accent" style="cursor:pointer" onclick="showTab('home',document.querySelector('.nav-btn'))" title="Open the Home tab"><div class="s-label">HTML Collections</div><div class="s-value">${M ? nPages : '—'}</div><div class="s-sub">${M ? 'Pages on the Home tab' : 'collections.js not found'}</div></div>
-    <div class="stat-card success" style="cursor:pointer" onclick="showTab('home',document.querySelector('.nav-btn'))" title="Open the Home tab"><div class="s-label">Hosted Portals</div><div class="s-value">${nLinks}</div><div class="s-sub">${nManifestLinks} built-in · ${S.homeLinks.length} added</div></div>
-    <div class="stat-card warn"><div class="s-label">Total Records</div><div class="s-value">${S.portalRecords.length + S.repoRecords.length}</div><div class="s-sub">All databases</div></div>
+    <div class="stat-card accent" ${go('portal',1)} title="Open the Portals tab"><div class="s-label">🌐 Portal Records</div><div class="s-value">${P.length}</div><div class="s-sub">${P.filter(r=>r.url).length} with URL</div></div>
+    <div class="stat-card success" ${go('repository',2)} title="Open the Repositories tab"><div class="s-label">📦 Repositories</div><div class="s-value">${R.length}</div><div class="s-sub">${R.filter(r=>r.githubRepository).length} Github · ${R.filter(r=>r.firebaseProjectId).length} Firebase · ${R.filter(r=>r.cloudflareDomainDns).length} Domain</div></div>
+    <div class="stat-card accent" ${to('home-links')} title="Go to the Hosted Portals"><div class="s-label">🔗 Hosted Portals</div><div class="s-value">${nLinks}</div><div class="s-sub">${nManifestLinks ? nManifestLinks + ' built-in · ' : ''}${S.homeLinks.length} added</div></div>
+    <div class="stat-card success" ${to('home-files')} title="Go to the HTML Collections"><div class="s-label">📄 HTML Collections</div><div class="s-value">${M ? nPages : '—'}</div><div class="s-sub">${M ? 'Pages below' : 'collections.js not found'}</div></div>
+    <div class="stat-card warn"><div class="s-label">Total Records</div><div class="s-value">${P.length + R.length}</div><div class="s-sub">Portals + repositories</div></div>
     <div class="stat-card purple"><div class="s-label">Data store</div><div class="s-value" style="font-size:.9rem;">🟢 Home VM</div><div class="s-sub">repository.capulongfarms.org</div></div>`;
-
-  document.getElementById('ov-db-cards').innerHTML = `
-    <div class="db-card"><div class="dbc-icon">🌐</div><div><div class="dbc-name">Portal &amp; Email Database</div><div class="dbc-count">Portals, logins, credentials</div></div><div class="dbc-badge">${S.portalRecords.length}</div></div>
-    <div class="db-card"><div class="dbc-icon">📦</div><div><div class="dbc-name">Repository Database</div><div class="dbc-count">Github, Firebase, domains, deployment</div></div><div class="dbc-badge">${S.repoRecords.length}</div></div>`;
-
-  document.getElementById('ov-quick').innerHTML = `
-    <div class="stat-card"><div class="s-label">Portals with URL</div><div class="s-value accent">${S.portalRecords.filter(r=>r.url).length}</div></div>
-    <div class="stat-card"><div class="s-label">Repos with Github</div><div class="s-value success">${S.repoRecords.filter(r=>r.githubRepository).length}</div></div>
-    <div class="stat-card"><div class="s-label">Repos with Firebase</div><div class="s-value warn">${S.repoRecords.filter(r=>r.firebaseProjectId).length}</div></div>
-    <div class="stat-card"><div class="s-label">Repos with Domain</div><div class="s-value purple">${S.repoRecords.filter(r=>r.cloudflareDomainDns).length}</div></div>`;
 }
 
 // ═══════════════════════════════════════════════════
