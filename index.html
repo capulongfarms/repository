@@ -1566,7 +1566,13 @@ function renderSync() {
       + cells + closedCell + `<td class="sp-status">${status}${(n||all) ? `<br><button class="btn btn-ghost btn-sm" style="margin-top:5px" onclick="resetSync('${p.key}')">↺ Start again</button>` : ''}</td></tr>`;
   }).join('');
 }
-function tickSync(key, i, on) {
+// the windows tick on the server too: re-read the list just before a hand change, so it never overwrites their ticks
+async function freshSyncList() {
+  try { const snap = await window._db.collection(SETTINGS_DOC).doc(SYNC_DOC).get(); S.syncList = (snap.exists && snap.data().projects) || {}; }
+  catch (e) { /* offline: work on what is shown */ }
+}
+async function tickSync(key, i, on) {
+  await freshSyncList();
   const p = syncProjects().find(x => x.key === key); if (!p) return;
   const st = S.syncList[key] = S.syncList[key] || {};
   const done = Array.isArray(st.steps) ? st.steps.slice(0, p.steps.length) : [];
@@ -1579,7 +1585,8 @@ function tickSync(key, i, on) {
   if (done.filter(Boolean).length >= p.steps.length) st.completed = done[done.length - 1];
   renderSync(); saveSyncList();
 }
-function tickClosed(key, on) {
+async function tickClosed(key, on) {
+  await freshSyncList();
   const p = syncProjects().find(x => x.key === key), st = S.syncList[key]; if (!p || !st) return;
   if ((st.steps || []).filter(Boolean).length < p.steps.length) { renderSync(); return; }
   if (on) st.closed = new Date().toISOString(); else delete st.closed;
@@ -1601,13 +1608,15 @@ async function refreshSyncQuiet() {
 setInterval(refreshSyncQuiet, 15000);
 document.addEventListener('visibilitychange', refreshSyncQuiet);
 window.addEventListener('focus', refreshSyncQuiet);
-function resetSync(key) {
+async function resetSync(key) {
+  await freshSyncList();
   const st = S.syncList[key]; if (!st) return;
   if (st.steps && st.steps.length >= (syncProjects().find(x => x.key === key)||{steps:[]}).steps.length) st.completed = st.steps[st.steps.length - 1] || st.completed;
   st.steps = []; delete st.closed; delete st.forced; renderSync(); saveSyncList();
 }
 function resetAllSync() {
   confirmDo('Clear the ticks of every project? Each keeps its last completed date.', async () => {
+    await freshSyncList();
     for (const k of Object.keys(S.syncList)) { S.syncList[k].steps = []; delete S.syncList[k].closed; delete S.syncList[k].forced; }
     renderSync(); await saveSyncList();
   });
