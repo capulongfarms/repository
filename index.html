@@ -522,8 +522,8 @@ main{flex:1;overflow:hidden;}
         <span class="page-title">Sync &amp; Update — hosted projects</span>
         <div class="toolbar"><button class="btn btn-ghost btn-sm" onclick="resetAllSync()">↺ Start all again</button></div>
       </div>
-      <div class="sync-note">Work along each row: <b>▶ Run</b> opens that project's guided window on this PC, then tick each step when the window shows it passed. Only the next step can be ticked; untick the last one to undo. Hover over <b>ⓘ</b> (or tap it) for what to do in that step. ▶ Run works on the home PC only; the first time, Chrome asks to open Windows PowerShell: tick <i>Always allow</i>.</div>
-      <div class="table-wrap"><table><thead><tr><th>Project</th><th>Open</th><th>Step 1</th><th>Step 2</th><th>Step 3</th><th>Status</th></tr></thead><tbody id="sync-body"></tbody></table></div>
+      <div class="sync-note">Work along each row: <b>▶ Run</b> opens that project's guided window on this PC. The window ticks each step here by itself when it passes, and with its tick box <i>Mirror + publish after each Sync</i> on it also closes the page and itself at the end and ticks <b>Closed</b> (a failed step stops it, so you can decide on ⚠ Force publish). You can still tick by hand: only the next step can be ticked; untick the last one to undo. Hover over <b>ⓘ</b> (or tap it) for what to do in that step. ▶ Run works on the home PC only; the first time, Chrome asks to open Windows PowerShell: tick <i>Always allow</i>.</div>
+      <div class="table-wrap"><table><thead><tr><th>Project</th><th>Open</th><th>Step 1</th><th>Step 2</th><th>Step 3</th><th>Closed</th><th>Status</th></tr></thead><tbody id="sync-body"></tbody></table></div>
       <div id="sync-tip" role="tooltip"></div>
     </div>
 
@@ -1536,7 +1536,7 @@ function fmtWhen(iso) {
 function renderSync() {
   const body = document.getElementById('sync-body'); if (!body) return;
   const P = syncProjects();
-  if (!P.length) { body.innerHTML = '<tr><td colspan="6" style="color:var(--text2)">No projects: the <code>projects</code> list in collections/collections.js is missing.</td></tr>'; return; }
+  if (!P.length) { body.innerHTML = '<tr><td colspan="7" style="color:var(--text2)">No projects: the <code>projects</code> list in collections/collections.js is missing.</td></tr>'; return; }
   body.innerHTML = P.map(p => {
     const st = S.syncList[p.key] || {}, done = Array.isArray(st.steps) ? st.steps : [];
     const n = done.filter(Boolean).length, all = n >= p.steps.length;
@@ -1549,8 +1549,13 @@ function renderSync() {
         + `<span><div class="st-t">${i+1}. ${esc(step.title)}</div><div class="st-w">${what}</div></span>`
         + `<button type="button" class="st-i" data-tip="${esc(step.tip||'')}" aria-label="What to do">ⓘ</button></label></td>`;
     }).join('');
+    const isClosed = all && !!st.closed, closedNext = all && !st.closed;
+    const closedCell = `<td><label class="sstep ${isClosed ? 'done' : closedNext ? 'next' : 'locked'}"><input type="checkbox" ${isClosed?'checked':''} ${all?'':'disabled'} onchange="tickClosed('${p.key}',this.checked)">`
+      + `<span><div class="st-t">Closed</div><div class="st-w">${isClosed ? '✓ ' + esc(fmtWhen(st.closed)) : closedNext ? 'next' : 'after step ' + p.steps.length}</div></span>`
+      + `<button type="button" class="st-i" data-tip="${esc('Ticked by the window at the end: it closes the project page in Chrome and itself, then brings you back here. Tick it by hand if you closed them yourself.')}" aria-label="What to do">ⓘ</button></label></td>`;
     const site = safeUrl(p.site);
-    const status = all ? `<b>✓ Completed</b><br>${esc(fmtWhen(st.completed))}` : n ? `Step ${n} of ${p.steps.length} done` : (st.completed ? `Last completed<br>${esc(fmtWhen(st.completed))}` : 'Not started');
+    const forced = all && st.forced ? '<br><span style="color:var(--warn)" data-tip="Published with ⚠ Force publish: Step 2 did not fully pass. The next normal run copies the rest.">⚠ forced</span>' : '';
+    const status = all ? `<b>✓ Completed</b>${forced}<br>${esc(fmtWhen(st.completed))}` : n ? `Step ${n} of ${p.steps.length} done` : (st.completed ? `Last completed<br>${esc(fmtWhen(st.completed))}` : 'Not started');
     const dirs = [].concat(p.local || []).filter(Boolean);
     const where = (dirs.length ? (dirs.length > 1 ? 'Local folders:\n' : 'Local folder:\n') + dirs.map(d => '• ' + d).join('\n') : '')
       + (p.script ? (dirs.length ? '\n\n' : '') + 'Sync & Update script:\n• ' + p.script : '');
@@ -1558,7 +1563,7 @@ function renderSync() {
       + `<div class="sp-site">${esc(String(p.site||'').replace(/^https?:\/\//,''))}</div></td>`
       + `<td><a class="btn btn-primary btn-sm" href="capfarms-sync:${p.key}" data-tip="Opens the guided ${esc(p.name)} window on this PC (home PC only). The first time Chrome asks to open Windows PowerShell: tick Always allow.">▶ Run</a>`
       + (dirs.length ? `<a class="btn btn-ghost btn-sm sp-folder" href="capfarms-sync:folder-${p.key}" data-tip="${esc('Opens in File Explorer (home PC only):\n' + dirs.map(d => '• ' + d).join('\n'))}">📂 Folder</a>` : '') + `</td>`
-      + cells + `<td class="sp-status">${status}${(n||all) ? `<br><button class="btn btn-ghost btn-sm" style="margin-top:5px" onclick="resetSync('${p.key}')">↺ Start again</button>` : ''}</td></tr>`;
+      + cells + closedCell + `<td class="sp-status">${status}${(n||all) ? `<br><button class="btn btn-ghost btn-sm" style="margin-top:5px" onclick="resetSync('${p.key}')">↺ Start again</button>` : ''}</td></tr>`;
   }).join('');
 }
 function tickSync(key, i, on) {
@@ -1569,18 +1574,41 @@ function tickSync(key, i, on) {
   if (on && i === n) done[i] = new Date().toISOString();          // only the next step can be ticked
   else if (!on && i === n - 1) done.length = i;                    // only the last ticked step can be unticked
   else { renderSync(); return; }
-  st.steps = done;
+  st.steps = done; delete st.closed;
+  if (!done.length) delete st.forced;
   if (done.filter(Boolean).length >= p.steps.length) st.completed = done[done.length - 1];
   renderSync(); saveSyncList();
 }
+function tickClosed(key, on) {
+  const p = syncProjects().find(x => x.key === key), st = S.syncList[key]; if (!p || !st) return;
+  if ((st.steps || []).filter(Boolean).length < p.steps.length) { renderSync(); return; }
+  if (on) st.closed = new Date().toISOString(); else delete st.closed;
+  renderSync(); saveSyncList();
+}
+// the windows tick over the server: refresh while this tab is on screen, and when you come back to it
+let syncPollBusy = false;
+async function refreshSyncQuiet() {
+  const tab = document.getElementById('tab-sync');
+  if (syncPollBusy || !tab || !tab.classList.contains('active') || document.visibilityState !== 'visible') return;
+  syncPollBusy = true;
+  try {
+    const snap = await window._db.collection(SETTINGS_DOC).doc(SYNC_DOC).get();
+    const next = (snap.exists && snap.data().projects) || {};
+    if (JSON.stringify(next) !== JSON.stringify(S.syncList)) { S.syncList = next; renderSync(); }
+  } catch (e) { /* offline: keep what is shown */ }
+  syncPollBusy = false;
+}
+setInterval(refreshSyncQuiet, 15000);
+document.addEventListener('visibilitychange', refreshSyncQuiet);
+window.addEventListener('focus', refreshSyncQuiet);
 function resetSync(key) {
   const st = S.syncList[key]; if (!st) return;
   if (st.steps && st.steps.length >= (syncProjects().find(x => x.key === key)||{steps:[]}).steps.length) st.completed = st.steps[st.steps.length - 1] || st.completed;
-  st.steps = []; renderSync(); saveSyncList();
+  st.steps = []; delete st.closed; delete st.forced; renderSync(); saveSyncList();
 }
 function resetAllSync() {
   confirmDo('Clear the ticks of every project? Each keeps its last completed date.', async () => {
-    for (const k of Object.keys(S.syncList)) S.syncList[k].steps = [];
+    for (const k of Object.keys(S.syncList)) { S.syncList[k].steps = []; delete S.syncList[k].closed; delete S.syncList[k].forced; }
     renderSync(); await saveSyncList();
   });
 }
