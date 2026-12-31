@@ -15,3 +15,6 @@ Files/
 publish-repository.sh
 Publish-Repository.bat
 Sync-Collections.ps1
+
+# Local Sync & Update launcher (holds local paths)
+local/

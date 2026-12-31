@@ -264,6 +264,33 @@ main{flex:1;overflow:hidden;}
 
 /* HOME */
 .home-section{margin-bottom:26px;}
+/* SYNC & UPDATE tab (since 2026-12-31): guided tick-box table, one row per hosted project */
+#tab-sync .sync-note{font-size:.78rem;color:var(--text2);margin:-6px 0 12px;line-height:1.5}
+#tab-sync table{width:100%;border-collapse:collapse;font-size:.8rem;min-width:860px}
+#tab-sync th{background:var(--card2);color:var(--text2);font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+#tab-sync td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+#tab-sync tr:last-child td{border-bottom:none}
+#tab-sync a.btn{text-decoration:none;display:inline-block;white-space:nowrap}
+#tab-sync .sp-name{font-weight:600;white-space:nowrap}
+#tab-sync .sp-name a{color:var(--text);text-decoration:none}
+#tab-sync .sp-name a:hover{color:var(--accent)}
+#tab-sync .sp-site{font-size:.7rem;color:var(--text3);font-family:var(--mono);white-space:nowrap}
+.sstep{display:flex;align-items:flex-start;gap:7px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;min-width:150px;background:var(--card)}
+.sstep input{margin-top:2px;accent-color:var(--accent2);cursor:pointer}
+.sstep .st-t{font-weight:600}
+.sstep .st-w{font-size:.68rem;color:var(--text3);margin-top:1px}
+.sstep.done{border-color:rgba(16,185,129,.45);background:rgba(16,185,129,.08)}
+.sstep.done .st-t{color:var(--accent2)}
+.sstep.next{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.sstep.next .st-w{color:var(--accent)}
+.sstep.locked{opacity:.45}
+.sstep.locked input{cursor:not-allowed}
+.st-i{margin-left:auto;cursor:help;color:var(--text3);font-size:.85rem;line-height:1;padding:0 2px;background:none;border:0}
+.st-i:hover,.st-i:focus{color:var(--accent);outline:none}
+.sp-status{font-size:.74rem;color:var(--text2);white-space:nowrap}
+.sp-status b{color:var(--accent2)}
+#tab-sync .sp-folder{margin-left:6px}
+#sync-tip{position:fixed;z-index:9999;max-width:min(420px,90vw);white-space:pre-line;overflow-wrap:anywhere;background:#0b1220;color:#e8edf5;border:1px solid var(--border2);border-radius:8px;padding:9px 11px;font-size:.76rem;line-height:1.5;box-shadow:0 8px 28px rgba(0,0,0,.5);pointer-events:none;display:none}
 /* Section bar: a lighter band so Hosted Portals and HTML Collections read as two groups */
 .home-section-head{display:flex;align-items:center;gap:8px;margin-bottom:12px;
   background:#34405a;background:color-mix(in srgb, var(--hs-accent,var(--accent)) 22%, #2c3650);
@@ -388,6 +415,7 @@ main{flex:1;overflow:hidden;}
       <button class="nav-btn active" onclick="showTab('home',this)">🏠 Home</button>
       <button class="nav-btn" onclick="showTab('portal',this)">🌐 Portals</button>
       <button class="nav-btn" onclick="showTab('repository',this)">📦 Repositories</button>
+      <button class="nav-btn" onclick="showTab('sync',this)">🔄 Sync &amp; Update</button>
       <button class="nav-btn" onclick="showTab('settings',this)">⚙️ Settings</button>
     </nav>
     <div class="header-right">
@@ -488,6 +516,17 @@ main{flex:1;overflow:hidden;}
     </div>
 
     <!-- SETTINGS -->
+    <!-- SYNC & UPDATE -->
+    <div class="dashboard" id="tab-sync">
+      <div class="page-header">
+        <span class="page-title">Sync &amp; Update — hosted projects</span>
+        <div class="toolbar"><button class="btn btn-ghost btn-sm" onclick="resetAllSync()">↺ Start all again</button></div>
+      </div>
+      <div class="sync-note">Work along each row: <b>▶ Run</b> opens that project's guided window on this PC, then tick each step when the window shows it passed. Only the next step can be ticked; untick the last one to undo. Hover over <b>ⓘ</b> (or tap it) for what to do in that step. ▶ Run works on the home PC only; the first time, Chrome asks to open Windows PowerShell: tick <i>Always allow</i>.</div>
+      <div class="table-wrap"><table><thead><tr><th>Project</th><th>Open</th><th>Step 1</th><th>Step 2</th><th>Step 3</th><th>Status</th></tr></thead><tbody id="sync-body"></tbody></table></div>
+      <div id="sync-tip" role="tooltip"></div>
+    </div>
+
     <div class="dashboard" id="tab-settings">
       <div class="page-header"><span class="page-title">Settings &amp; Administration</span></div>
       <div class="settings-section">
@@ -911,6 +950,7 @@ function showTab(name, btn) {
   document.getElementById('tab-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'home') { renderHome(); renderOverview(); }
+  if (name === 'sync') loadSyncList();
 }
 
 // ═══════════════════════════════════════════════════
@@ -1466,6 +1506,105 @@ async function newRepoRecord() {
   } catch(e) { toast('Error: ' + e.message, 'error'); }
   showLoading(false);
 }
+
+// ═══════════════════════════════════════════════════
+//  SYNC & UPDATE (guided tick boxes; projects from collections.js "projects",
+//  ticks saved in app_settings/sync_checklist; ▶ Run = capfarms-sync:<key>, see local\Start-SyncUpdate.ps1)
+// ═══════════════════════════════════════════════════
+const SYNC_DOC = 'sync_checklist';
+S.syncList = S.syncList || {};
+function syncProjects() {
+  const M = window.COLLECTIONS;
+  return (M && Array.isArray(M.projects) ? M.projects : []).filter(p => p && /^[a-z]+$/.test(String(p.key||'')) && Array.isArray(p.steps) && p.steps.length);
+}
+async function loadSyncList() {
+  renderSync();
+  try {
+    const snap = await window._db.collection(SETTINGS_DOC).doc(SYNC_DOC).get();
+    S.syncList = (snap.exists && snap.data().projects) || {};
+  } catch (e) { toast('Could not load the tick boxes: ' + e.message, 'error'); }
+  renderSync();
+}
+async function saveSyncList() {
+  try { await window._db.collection(SETTINGS_DOC).doc(SYNC_DOC).set({projects: S.syncList, lastModified: new Date().toISOString()}); }
+  catch (e) { toast('Not saved: ' + e.message, 'error'); }
+}
+function fmtWhen(iso) {
+  const d = new Date(iso); if (isNaN(d)) return '';
+  return d.toLocaleDateString(undefined, {day:'numeric', month:'short'}) + ' ' + d.toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'});
+}
+function renderSync() {
+  const body = document.getElementById('sync-body'); if (!body) return;
+  const P = syncProjects();
+  if (!P.length) { body.innerHTML = '<tr><td colspan="6" style="color:var(--text2)">No projects: the <code>projects</code> list in collections/collections.js is missing.</td></tr>'; return; }
+  body.innerHTML = P.map(p => {
+    const st = S.syncList[p.key] || {}, done = Array.isArray(st.steps) ? st.steps : [];
+    const n = done.filter(Boolean).length, all = n >= p.steps.length;
+    const cells = [0,1,2].map(i => {
+      const step = p.steps[i]; if (!step) return '<td style="color:var(--text3)">—</td>';
+      const isDone = !!done[i], isNext = !isDone && i === n, cls = isDone ? 'done' : isNext ? 'next' : 'locked';
+      const canUntick = isDone && i === n - 1;
+      const what = isDone ? '✓ ' + esc(fmtWhen(done[i])) : isNext ? 'next' : 'after step ' + i;
+      return `<td><label class="sstep ${cls}"><input type="checkbox" ${isDone?'checked':''} ${(isNext||canUntick)?'':'disabled'} onchange="tickSync('${p.key}',${i},this.checked)">`
+        + `<span><div class="st-t">${i+1}. ${esc(step.title)}</div><div class="st-w">${what}</div></span>`
+        + `<button type="button" class="st-i" data-tip="${esc(step.tip||'')}" aria-label="What to do">ⓘ</button></label></td>`;
+    }).join('');
+    const site = safeUrl(p.site);
+    const status = all ? `<b>✓ Completed</b><br>${esc(fmtWhen(st.completed))}` : n ? `Step ${n} of ${p.steps.length} done` : (st.completed ? `Last completed<br>${esc(fmtWhen(st.completed))}` : 'Not started');
+    const dirs = [].concat(p.local || []).filter(Boolean);
+    const where = (dirs.length ? (dirs.length > 1 ? 'Local folders:\n' : 'Local folder:\n') + dirs.map(d => '• ' + d).join('\n') : '')
+      + (p.script ? (dirs.length ? '\n\n' : '') + 'Sync & Update script:\n• ' + p.script : '');
+    return `<tr><td><div class="sp-name"${where ? ` data-tip="${esc(where)}"` : ''}>${esc(p.icon||'')} ${site ? `<a href="${esc(site)}" target="_blank" rel="noopener">${esc(p.name)}</a>` : esc(p.name)}</div>`
+      + `<div class="sp-site">${esc(String(p.site||'').replace(/^https?:\/\//,''))}</div></td>`
+      + `<td><a class="btn btn-primary btn-sm" href="capfarms-sync:${p.key}" data-tip="Opens the guided ${esc(p.name)} window on this PC (home PC only). The first time Chrome asks to open Windows PowerShell: tick Always allow.">▶ Run</a>`
+      + (dirs.length ? `<a class="btn btn-ghost btn-sm sp-folder" href="capfarms-sync:folder-${p.key}" data-tip="${esc('Opens in File Explorer (home PC only):\n' + dirs.map(d => '• ' + d).join('\n'))}">📂 Folder</a>` : '') + `</td>`
+      + cells + `<td class="sp-status">${status}${(n||all) ? `<br><button class="btn btn-ghost btn-sm" style="margin-top:5px" onclick="resetSync('${p.key}')">↺ Start again</button>` : ''}</td></tr>`;
+  }).join('');
+}
+function tickSync(key, i, on) {
+  const p = syncProjects().find(x => x.key === key); if (!p) return;
+  const st = S.syncList[key] = S.syncList[key] || {};
+  const done = Array.isArray(st.steps) ? st.steps.slice(0, p.steps.length) : [];
+  const n = done.filter(Boolean).length;
+  if (on && i === n) done[i] = new Date().toISOString();          // only the next step can be ticked
+  else if (!on && i === n - 1) done.length = i;                    // only the last ticked step can be unticked
+  else { renderSync(); return; }
+  st.steps = done;
+  if (done.filter(Boolean).length >= p.steps.length) st.completed = done[done.length - 1];
+  renderSync(); saveSyncList();
+}
+function resetSync(key) {
+  const st = S.syncList[key]; if (!st) return;
+  if (st.steps && st.steps.length >= (syncProjects().find(x => x.key === key)||{steps:[]}).steps.length) st.completed = st.steps[st.steps.length - 1] || st.completed;
+  st.steps = []; renderSync(); saveSyncList();
+}
+function resetAllSync() {
+  confirmDo('Clear the ticks of every project? Each keeps its last completed date.', async () => {
+    for (const k of Object.keys(S.syncList)) S.syncList[k].steps = [];
+    renderSync(); await saveSyncList();
+  });
+}
+// hover / tap tooltip for the ⓘ buttons and ▶ Run
+(function () {
+  let pinned = null;
+  const tipEl = () => document.getElementById('sync-tip');
+  function show(el) {
+    const t = tipEl(); if (!t || !el.dataset.tip) return;
+    t.textContent = el.dataset.tip; t.style.display = 'block';
+    const r = el.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+    let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
+    let y = r.bottom + 8; if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 8);
+    t.style.left = x + 'px'; t.style.top = y + 'px';
+  }
+  function hide() { const t = tipEl(); if (t) t.style.display = 'none'; pinned = null; }
+  document.addEventListener('mouseover', e => { const el = e.target.closest && e.target.closest('#tab-sync [data-tip]'); if (el) show(el); else if (!pinned) hide(); });
+  document.addEventListener('click', e => {
+    const el = e.target.closest && e.target.closest('#tab-sync .st-i');
+    if (el) { e.preventDefault(); if (pinned === el) hide(); else { show(el); pinned = el; } } else if (pinned) hide();
+  });
+  document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('#tab-sync [data-tip]')) show(e.target); });
+  document.addEventListener('scroll', () => { if (!pinned) hide(); }, true);
+})();
 
 // ═══════════════════════════════════════════════════
 //  OVERVIEW
